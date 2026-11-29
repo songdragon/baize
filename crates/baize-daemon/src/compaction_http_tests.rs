@@ -2,6 +2,68 @@ use super::*;
 use crate::helpers::with_store;
 
 #[tokio::test]
+async fn concurrent_apply_commits_one_version_and_stale_peer_conflicts() {
+    let (_state, app, _data, _project, _executor, id, _) = setup().await;
+    let path = format!("/sessions/{id}/compaction");
+    let plan = api(&app, Method::GET, &path, json!(null)).await.1;
+    let body = json!({"action":"apply","plan_id":plan["plan"]["plan_id"],"confirm_resolved":true,"confirm_summary":true});
+    let (a, b) = tokio::join!(
+        api(&app, Method::POST, &path, body.clone()),
+        api(&app, Method::POST, &path, body)
+    );
+    let mut statuses = vec![a.0.as_u16(), b.0.as_u16()];
+    statuses.sort();
+    assert_eq!(statuses, [200, 409]);
+    assert_eq!(
+        api(&app, Method::POST, &path, json!({"action":"history"}))
+            .await
+            .1["compactions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn changed_native_reference_replays_summary_without_assuming_old_original_coverage() {
+    let (state, app, _data, _project, _executor, id, _) = setup().await;
+    let path = format!("/sessions/{id}/compaction");
+    let plan = api(&app, Method::GET, &path, json!(null)).await.1;
+    let applied=api(&app,Method::POST,&path,json!({"action":"apply","plan_id":plan["plan"]["plan_id"],"summary":"Reviewed resolved archive","confirm_resolved":true,"confirm_summary":true})).await;
+    assert_eq!(applied.0, StatusCode::OK);
+    assert_eq!(
+        prompt(&app, &id, "codex", "first").await["turn_status"],
+        "completed"
+    );
+    with_store(&state, |store| {
+        let mut s = store.get_task_session(&TaskSessionId(id.clone()))?.unwrap();
+        s.provider_native_session_ids
+            .insert("codex".into(), "replacement-native".into());
+        store.upsert_task_session(&s)
+    })
+    .unwrap();
+    let preview = api(
+        &app,
+        Method::GET,
+        &format!("/sessions/{id}/context-preview"),
+        json!(null),
+    )
+    .await
+    .1;
+    assert_eq!(preview["context"]["strategy"], "FullContextPack");
+    assert_eq!(
+        preview["context"]["compaction_id"],
+        applied.1["result"]["compaction"]["id"]
+    );
+    assert_eq!(preview["context"]["blocked"], false);
+    assert!(preview["prompt_preview"]
+        .as_str()
+        .unwrap()
+        .contains("Reviewed resolved archive"));
+}
+
+#[tokio::test]
 async fn storage_failure_rolls_back_compaction_and_event_together() {
     let (state, app, data, _project, executor, id, _) = setup().await;
     let path = format!("/sessions/{id}/compaction");

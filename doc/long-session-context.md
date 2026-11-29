@@ -68,3 +68,9 @@ python3 scripts/compaction_acceptance.py --allow-real-providers \
 ```
 
 脚本只在隔离 worktree/data/端口执行。先关闭验收 daemon，在其专用 SQLite 中播种 128 轮合成归档，再重启；这些不是模型完成的 128 轮工作。它验证超预算、审阅压缩、未完成原文及近期修正保留，再执行 3 次真实 Codex → Antigravity → Codex，期间修改 fixture 文件并重启验收 daemon。只按原生最终回答判定要求和口令，核对原 native ID 与摘要回执；最后撤回摘要检查预算保护。用户现有 daemon 和全局配置不被修改。
+
+2026-11-29 基于运行提交 `a31917b28fbb06a1b736eccdef91f6d686bee1cc` 完成真实验收：Codex 0.171.0 / Antigravity 1.5.20，共 3 次原生请求，21 项检查全部通过，另独立核对三轮原生文件读取事件。Baize 输入估算从 476,839 降到 5,366，低于 8,000 输入预算；246 条较旧原文由已审阅摘要覆盖，明确保留的未完成请求和最近四轮原文继续进入上下文。
+
+三轮最终回答均正确返回共享规则前缀、归档研究口令、有效要求、近期纠正和未完成请求标记，未恢复已撤销要求。第三轮在验收 daemon 重启后恢复第一轮 Codex native ID，并实际读取外部更新后的 SENTINEL.txt；两个 provider 的成功回执均分别记录摘要覆盖。原文查询和撤回后的预算保护通过，全局 provider 配置文件摘要前后一致。
+
+最终自动化为 526 项 workspace、535 项 all-targets、7 项 Python 测试通过，fmt、clippy `-D warnings` 和 release 构建通过；新增 15 项 workspace 回归、1 项验收 daemon 参数测试和 3 项 Python fixture 测试。补测先复现了“将旧摘要中的请求改为保留时被旧回执跳过”，修复后验证原文重新进入 pending。另覆盖并发应用只提交一个版本、原生引用替换、存储回滚等。运行后的两项 Rust 改动仅是额外 HTTP 回归，未修改已验收的运行代码。完整摘要见[验收记录](acceptance/compaction-20261129.json)，原始证据保留在 `target/audit/compaction/real-20261129-01/`，命令日志为 `/tmp/baize-long-{tests,all-targets,fmt,clippy,python,release,real}.log`。
