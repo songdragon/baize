@@ -5,6 +5,7 @@ use serde_json::json;
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+mod context;
 mod project_config;
 use project_config::ProjectConfigCommand;
 
@@ -18,6 +19,11 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    Context {
+        session: String,
+        #[command(subcommand)]
+        command: context::ContextCommand,
+    },
     Tui,
     Daemon,
     Config {
@@ -74,6 +80,10 @@ enum ConfigCommand {
 }
 
 enum CliAction {
+    RunContext {
+        session: String,
+        command: context::ContextCommand,
+    },
     RunTui,
     RunDaemon,
     RunProjectConfig {
@@ -102,6 +112,10 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt::init();
     let cli = Cli::parse();
     match plan_cli_action(cli.command)? {
+        CliAction::RunContext { session, command } => {
+            print!("{}", context::output(&session, command)?);
+            Ok(())
+        }
         CliAction::RunTui => baize_tui::run(),
         CliAction::RunDaemon => {
             let config = baize_config::load_or_default()?;
@@ -124,6 +138,7 @@ async fn main() -> Result<()> {
 
 fn plan_cli_action(command: Option<Command>) -> Result<CliAction> {
     match command.unwrap_or(Command::Tui) {
+        Command::Context { session, command } => Ok(CliAction::RunContext { session, command }),
         Command::Tui => Ok(CliAction::RunTui),
         Command::Daemon => Ok(CliAction::RunDaemon),
         Command::ProjectConfig { path, command } => {

@@ -237,6 +237,15 @@ pub(super) fn apply_prompt_completion(state: &mut TuiState, completion: PromptTa
         .cloned()
         .unwrap_or(Value::Null);
     state.ui.context = json!({"context":completion.prompt_response["context"],"continuity":continuity,"preview_only":false,"outcome":completion.prompt_response["turn_status"]});
+    if completion.prompt_response["plan"].is_object()
+        || completion.prompt_response["compactions"].is_array()
+        || completion.prompt_response["source"].is_object()
+    {
+        state.ui.context = completion.prompt_response.clone();
+        state.ui.panel = Panel::Context;
+        state.ui.focus = Focus::Inspector;
+        state.ui.inspector_scroll = 0;
+    }
     state.ui.diff = completion.diff_response["diff"].clone();
     if let Some(session) = state
         .recent_sessions

@@ -1,0 +1,168 @@
+{
+  "date": "2026-11-29",
+  "pull_request": "https://github.com/songdragon/baize/pull/18",
+  "reviewed_source_commit": "2b1c32fc08600e58447f2b2cb1680f7784eeecd9",
+  "base_commit": "86a13cbc1188fe5762e634362c2dfcb6c719be20",
+  "reviews": {
+    "antigravity": {
+      "model": "Gemini 3.8 Flash Medium",
+      "conversation": "9dd42050-1d37-486a-b271-312a36eae3a9",
+      "complete_final_report_read_via_native_computer_use": true,
+      "formal_comments": [
+        {
+          "priority": "P2",
+          "file": "crates/baize-daemon/src/context.rs:188-228,327-334",
+          "claim": "On a full context pack after long-history compaction, unfiltered historical execution outcomes can consume thousands of tokens and displace diff, command and handoff sections or exceed budget.",
+          "suggestion": "Filter compacted outcome IDs or retain only recent outcomes.",
+          "disposition": "Not adopted: the claimed displacement does not follow the actual selection order. execution_outcomes is appended after the other optional sections and omitted as a whole if it cannot fit. Compaction source IDs identify dialogue messages, not terminal events, so the suggested ID comparison would not filter those outcomes.",
+          "verification": "New regression constructs 128 compacted historical turns plus four recent turns, no target checkpoint and a 2000-token budget. The summary, recent corrections and current command evidence remain included; oversized outcomes are reported omitted and execution remains unblocked."
+        }
+      ],
+      "candidate_observations": [
+        {
+          "file": "crates/baize-daemon/src/compaction.rs:224-232",
+          "observation": "A checkpoint keeps its prior compacted_event_ids until the next successful native receipt after a revised plan retains some originals.",
+          "disposition": "Expected historical receipt: the retained originals are added to pending, while context selection uses the active summary. A later successful receipt records the new coverage; previews and compaction application must not rewrite past delivery evidence. Existing HTTP regression covers retained originals before the receipt anchor."
+        },
+        {
+          "file": "crates/baize-cli/src/context.rs:44-46",
+          "observation": "A summary exceeding 24000 bytes can fail UTF-8 decoding at the bounded read boundary instead of reporting the size-specific validation message.",
+          "disposition": "No behavior change: both paths reject the oversized file before network submission. This is an error-message distinction, not unsafe acceptance."
+        },
+        {
+          "file": "crates/baize-daemon/src/handlers/compaction.rs:49",
+          "observation": "A missing source ID returns 409 rather than 404.",
+          "disposition": "Preserve the documented compaction API distinction: missing session is 404, compaction validation/protection failure is 409, persistence failure is 500."
+        },
+        {
+          "file": "scripts/compaction_acceptance.py:75",
+          "observation": "The acceptance worktree remains registered after the daemon stops.",
+          "disposition": "Preserve retained audit evidence under target/audit/compaction for inspection; automatic worktree removal would remove the workspace evidence."
+        }
+      ]
+    },
+    "zcode": {
+      "model": "GLM-5.4 highest",
+      "title": "输出2b1c32f代码Review最终评论",
+      "complete_final_report_and_inline_comment_read_via_native_computer_use": true,
+      "formal_comments": [
+        {
+          "priority": "P2",
+          "file": "crates/baize-daemon/src/compaction.rs:256",
+          "claim": "Revocation clears every checkpoint while retaining native session IDs. This removes execution_identity, bypassing the requirement to explicitly reset a provider after its command, transport, entry point or project identity changes. A later success silently records the new identity against the old native ID.",
+          "trigger": "Complete a native turn, apply compaction, change the execution entry and revoke the summary; then submit another prompt. Changing the entry after revocation has the same problem.",
+          "evidence": "context.rs:131-156 and prompts.rs:105-129,191,346-374 derive the guard only from checkpoints but retain and reuse provider_native_session_ids. The revoked checkpoint is not a provider reset.",
+          "suggestion": "Retain checkpoint identity/native ID and replace the history anchor with a nonexistent ID to force full context, then add an HTTP regression.",
+          "disposition": "Confirmed and fixed. Preserve the complete historical receipt instead of inventing a source ID. Persist session.context.compaction.revoked with the revoked version ID; anchors at or before the latest revocation are invalid until a later successful native receipt. Entry-change protection continues to use the preserved identity.",
+          "verification": "Two new HTTP regressions failed before the fix. They verify entry mismatch stays blocked with zero additional executor calls, and unchanged identity replays original history after restart using the same native ID, then resumes delta mode only after success. Existing low-budget revocation and transaction tests also pass."
+        }
+      ],
+      "lower_priority_observations": [
+        {
+          "file": "crates/baize-daemon/src/context.rs:52-56,428-433",
+          "observation": "The full compacted_event_ids list is repeated in context summaries, responses and persisted context events; 20000 source IDs can approach 0.9 MB per turn.",
+          "disposition": "Recorded as a scale limitation. Exact source IDs support the existing coverage audit contract; changing its representation and retention policy requires separate performance work. Large-history latency and storage growth were not benchmarked in this review."
+        },
+        {
+          "file": "scripts/compaction_acceptance.py:178",
+          "observation": "The third turn can recover summary markers from the second agent's final answer in its delta, so marker success alone does not isolate native private memory.",
+          "disposition": "Valid evidence boundary, not a continuity bug. Baize intentionally supplies relevant dialogue across agents. Native ID equality establishes resume, and separate native tool events establish current file reads; final marker checks establish behavior with the combined Baize/native context, not the exclusive source of remembered content. Preserve the historical run without making a stronger memory claim."
+        },
+        {
+          "file": "doc/acceptance/compaction-20261129.json:34-38; scripts/compaction_acceptance.py:75",
+          "observation": "The evidence includes native conversation identifiers and leaves the acceptance worktree registered.",
+          "disposition": "Identifiers are provenance, not authentication credentials. The isolated worktree is intentionally retained for audit, as noted in the Antigravity report. No unrelated provider files or credentials were published."
+        }
+      ],
+      "unproven_candidates": [
+        {
+          "observation": "TUI prepare_workspace_for_submission / prepare_session_for_submission might mutate the session and invalidate every reviewed apply plan.",
+          "disposition": "Excluded by reading crates/baize-tui/src/session.rs:3-47: an existing workspace/session ID returns immediately without HTTP or metadata writes. A plan already belongs to an existing session. Actual intervening changes should still invalidate it."
+        },
+        {
+          "observation": "The native acceptance binary might predate restoration of retained originals into pending.",
+          "disposition": "Excluded by git diff a31917b..2b1c32f: only two HTTP tests and acceptance documents changed. compaction.rs and context.rs are identical between the actual runtime source and the reviewed head."
+        },
+        {
+          "observation": "Whether /reset-provider clears both checkpoint and native reference was not verified by the reviewer.",
+          "disposition": "Verified in continuity.rs:324-332: provider_native_session_ids.remove is checked, then checkpoints.remove is called for the same provider."
+        },
+        {
+          "observation": "Other consumers of checkpoint requirement_revision might rely on revocation clearing it.",
+          "disposition": "Scoped Rust search found the domain field, receipt writer and tests; it does not filter current saved requirements. The fix preserves this historical receipt field and objective_section continues to render the active/revoked requirement list."
+        },
+        {
+          "observation": "An approved summary may itself exceed the selected provider's input budget.",
+          "disposition": "Documented fail-closed behavior, covered by summary-exhaustion tests. Review/edit or revoke the summary; do not silently omit required history to fit."
+        }
+      ]
+    }
+  },
+  "independent_fixes": [
+    {
+      "file": "crates/baize-tui/src/compaction.rs",
+      "problem": "History and source headings rendered event IDs using JSON string display, adding quotes that break copied local revoke/source arguments.",
+      "fix": "Render the underlying string IDs.",
+      "verification": "TestBackend regression failed before the fix and passes afterward."
+    },
+    {
+      "file": "crates/baize-tui/src/compaction.rs",
+      "problem": "Blocked and empty plans displayed apply, edited-apply and CLI confirmation instructions for plans the daemon must reject.",
+      "fix": "Offer application commands only for ready plans; keep state, warning and sources visible for other plans.",
+      "verification": "TestBackend regression covers both blocked and empty states; failed before the fix and passes afterward."
+    },
+    {
+      "file": "scripts/compaction_acceptance.py",
+      "problem": "The workspace check used only unstaged name-only diff and untracked files. Staged changes, extra commits or deletion of SENTINEL.txt could incorrectly pass.",
+      "fix": "Bind the fixture HEAD and require the exact porcelain state containing only the expected unstaged SENTINEL.txt modification.",
+      "verification": "A local isolated Git reproduction and three unittest subcases failed under the old predicate. New tests also cover the allowed update and unrelated untracked files. No real provider calls."
+    }
+  ],
+  "automation": {
+    "workspace_tests_passed": 531,
+    "all_targets_tests_passed": 540,
+    "python_tests_passed": 9,
+    "new_rust_regression_tests": 5,
+    "new_python_regression_tests": 2,
+    "before_fix_failures_observed": {
+      "rust_tests": 4,
+      "python_subcases": 3
+    },
+    "fmt_check": "passed",
+    "clippy_warnings_denied": "passed",
+    "release_cli_build": "passed",
+    "release_acceptance_daemon_build": "passed",
+    "provider_prompts_submitted": 0
+  },
+  "verification_notes": [
+    "One initial workspace run failed the pre-existing project-config missing-backup assertion (409 rather than 404). Its isolated rerun and subsequent complete workspace runs passed; unrelated configuration code was not changed. The first failed log remains /tmp/baize-pr18-review-tests-1.log and isolated rerun /tmp/baize-pr18-review-existing-flake.log.",
+    "The native review applications used their models for read-only static review. Rust/Python regression suites did not call real providers.",
+    "The Codex-Antigravity-Codex real-provider run was not repeated after these review changes. doc/acceptance/compaction-20261129.json remains historical evidence for a31917b, not proof of the new revocation implementation.",
+    "The workspace predicate checks Git HEAD and tracked/nonignored status; it is not a sandbox or a complete audit of ignored files and arbitrary paths outside the acceptance workspace."
+  ],
+  "passed": true,
+  "source_sha256": {
+    "crates/baize-daemon/src/compaction.rs": "0f79ce305a64ded6c256028329e7b51af73f0bc8db206fd6a84e31afeea68a01",
+    "crates/baize-daemon/src/context.rs": "7e3dc5d71822ff1e605737fbab209fbafc95b014c86d542ad5bf4a5b9d2d6897",
+    "crates/baize-daemon/src/compaction_http_tests.rs": "20f7195e1708a73ed0e53ffde84cb81db1306eb32db2febc3c74988434543b05",
+    "crates/baize-daemon/src/context/tests.rs": "ea0b5814c9f253123bb8eb69f9fea237f8ffdfb90762d56c560318a568f6dedf",
+    "crates/baize-tui/src/compaction.rs": "0c8253e3da79382b6e82eaa4f46f02ebd1ed4342ae0e3feaf095ae98ec6f0a79",
+    "scripts/compaction_acceptance.py": "e57e2a8a162b0925f8711edf347c7d826ed38ba234480e5ef1c6cd9082de58b9",
+    "scripts/test_compaction_acceptance.py": "7fb398b0626db74b2c12b1625473c8afb1861d03738e744a08d470d61f17a980"
+  },
+  "release_sha256": {
+    "target/release/baize": "5dc2ae7f7cbf4289b6a9b0e6d040732e4fd882b974c15258a73a3018528a25d6",
+    "target/release/examples/continuity_daemon": "53f732033dc73542ed07ac2929b8f3b32c7aa57c0352506373a7e4477f96ee78"
+  },
+  "logs": [
+    "/tmp/baize-pr18-review-tests.log",
+    "/tmp/baize-pr18-review-all-targets.log",
+    "/tmp/baize-pr18-review-fmt.log",
+    "/tmp/baize-pr18-review-clippy.log",
+    "/tmp/baize-pr18-review-python.log",
+    "/tmp/baize-pr18-review-release.log",
+    "/tmp/baize-pr18-review-ui-red.log",
+    "/tmp/baize-pr18-review-revoke-red.log",
+    "/tmp/baize-pr18-review-python-red.log"
+  ]
+}

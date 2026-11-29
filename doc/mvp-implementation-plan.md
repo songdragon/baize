@@ -43,6 +43,8 @@ Use fake executors, fixtures, and temporary workspaces for automated regression 
 
 ## Implemented Work
 
+Long-session context management now supports local reviewed compaction with source inspection, retained requests, immutable original events, durable summary versions and separate summary-delivery receipts. CLI/HTTP/TUI share daemon operations; no model is called to prepare candidates. Budget exhaustion remains blocked when necessary original input cannot safely fit. See [long-session context](long-session-context.md) for scope and independent real acceptance.
+
 ### 1. Core Model
 
 - Workspace and project identity;

@@ -1,3 +1,4 @@
+pub mod compaction;
 pub mod continuity;
 pub mod events;
 pub mod handoffs;

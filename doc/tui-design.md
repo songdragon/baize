@@ -70,6 +70,8 @@
 
 ## 当前验证记录
 
+长会话的预算估算、压缩计划/来源/历史、可编辑审阅和撤回见 [长会话上下文管理](long-session-context.md)。Ctrl-K 的 Review long-session context compaction 保留草稿；`/compact` 为受独立 capability 检查的本地操作，不发送给 provider。当前候选为本地摘录，需要用户确认已解决范围和摘要充分性。
+
 2026-11-25 本地验证通过：
 
 - `cargo test --workspace`：390 个测试通过，其中 TUI 188 个；`--all-targets` 额外包含 7 个离线预览测试，总计 397 个，0 失败。

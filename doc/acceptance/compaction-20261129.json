@@ -1,0 +1,82 @@
+{
+  "passed": true,
+  "provider_prompts_submitted": 3,
+  "synthetic_archive_turns": 128,
+  "checks": {
+    "synthetic_long_history_exceeds_budget": true,
+    "unfinished_request_excluded_from_compaction": true,
+    "reviewed_summary_unblocks_same_session": true,
+    "summary_is_not_original_delivery": true,
+    "unfinished_original_and_latest_correction_retained": true,
+    "1_shared_rule": true,
+    "1_summary_requirements_correction_and_pending": true,
+    "1_current_workspace_read": true,
+    "2_shared_rule": true,
+    "2_summary_requirements_correction_and_pending": true,
+    "2_current_workspace_read": true,
+    "summary_and_receipts_survive_restart": true,
+    "3_shared_rule": true,
+    "3_summary_requirements_correction_and_pending": true,
+    "3_current_workspace_read": true,
+    "return_to_original_codex_native_session": true,
+    "confirmed_summary_receipts_for_both_providers": true,
+    "original_sources_survive": true,
+    "agents_did_not_modify_workspace": true,
+    "revoke_restores_original_budget_protection": true,
+    "global_provider_configuration_unchanged": true
+  },
+  "runtime_source_commit": "a31917b28fbb06a1b736eccdef91f6d686bee1cc",
+  "daemon_sha256": "2d40c73e2419db0dc3b00707a25e03b1b90f96fb3c65cebd3992227765c67067",
+  "provider_versions": {
+    "codex": "codex-cli 0.171.0",
+    "antigravity": "1.5.20"
+  },
+  "native_session_ids": [
+    "01a22793-feb3-76b2-b035-c9bd5265caf4",
+    "97c6c014-a0ed-4029-88bc-1853ba692a57",
+    "01a22793-feb3-76b2-b035-c9bd5265caf4"
+  ],
+  "session_id": "task_d9e7b137-7efa-4f9b-a1a2-f5c6227d1e15",
+  "date": "2026-11-29",
+  "issue": 17,
+  "base_commit": "86a13cbc1188fe5762e634362c2dfcb6c719be20",
+  "platform": "macOS arm64",
+  "execution_policy": "allow_project in isolated acceptance worktree",
+  "input_budget_tokens": 8000,
+  "estimated_tokens_before": 476839,
+  "estimated_tokens_after": 5366,
+  "covered_original_messages": 246,
+  "explicitly_retained_request_sources": [
+    "evt_b154fa1c-9f0f-4d41-9d9a-10336653b438"
+  ],
+  "independent_native_file_read_checks": {
+    "1_native_file_read_event": true,
+    "2_native_file_read_event": true,
+    "3_native_file_read_event": true
+  },
+  "automation": {
+    "workspace_tests_passed": 526,
+    "all_targets_tests_passed": 535,
+    "python_tests_passed": 7,
+    "new_workspace_regressions": 15,
+    "new_example_test": 1,
+    "new_python_tests": 3,
+    "fmt": "passed",
+    "clippy_deny_warnings": "passed",
+    "release_cli": "passed",
+    "release_acceptance_daemon": "passed"
+  },
+  "evidence_directory": "target/audit/compaction/real-20261129-01",
+  "raw_result_sha256": "dac92c34f136d16f4ded2d4ed09aedd86fd61696bf5e8e1a754244908711c4f2",
+  "runner_sha256": "fdf8043da0f9d5e6161d763a3bfce1970f3fa8e8fbe8f9b6aa4d4f30a148ec4d",
+  "cli_sha256": "d978de1f1c6d7e396831e0da186b5c393b70f1bcea1284015fbe05fc2a148231",
+  "production_daemon_restarted": false,
+  "source_note": "Runtime source is a31917b; later changes only add two HTTP regression tests and acceptance documentation. The 128 archived turns were synthetic fixtures; exactly three native agent requests followed compaction.",
+  "limitations": [
+    "Candidates are local editable excerpts, not model-generated semantic summaries. The user must review sources, confirm resolved scope and summary sufficiency, and explicitly retain unfinished requests in each plan.",
+    "Baize token estimates are not exact native usage or the provider context window.",
+    "Native provider compaction, Desktop integration and arbitrary long-history fit are not claimed.",
+    "Revocation changes future Baize context; it cannot erase summary content already seen by a native agent.",
+    "Automatic tests spend no model quota; this gated native acceptance submitted three prompts."
+  ]
+}

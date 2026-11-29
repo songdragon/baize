@@ -25,6 +25,98 @@ fn pack(session: &TaskSession, events: &[BaizeEvent], budget: u32) -> ContextPac
 }
 
 #[test]
+fn compacted_full_context_omits_oversized_outcomes_after_selecting_current_evidence() {
+    let mut session = session_with_native_ids(BTreeMap::new());
+    let mut events = Vec::new();
+    let mut source_event_ids = Vec::new();
+    for index in 0..128 {
+        let started = event(
+            "session.agent.started",
+            "antigravity",
+            serde_json::json!({"prompt":format!("resolved request {index}")}),
+        );
+        source_event_ids.push(started.id.clone());
+        events.push(started);
+        events.push(event(
+            "session.agent.completed",
+            "antigravity",
+            serde_json::json!({"historical":true}),
+        ));
+    }
+    for index in 0..4 {
+        events.push(event(
+            "session.agent.started",
+            "codex",
+            serde_json::json!({"prompt":format!("recent correction {index}")}),
+        ));
+        events.push(event(
+            "session.agent.completed",
+            "codex",
+            serde_json::json!({}),
+        ));
+    }
+    events.push(event(
+        "session.agent.tool_call",
+        "codex",
+        serde_json::json!({"text":"inspect current workspace evidence"}),
+    ));
+    session
+        .continuity
+        .compactions
+        .push(baize_core::ContextCompaction {
+            id: baize_core::EventId::new(),
+            source_event_ids,
+            summary: "Reviewed resolved historical requests".into(),
+            active: true,
+        });
+    let result = pack(&session, &events, 2_000);
+    assert_eq!(result.strategy, ContextPackStrategy::FullContextPack);
+    assert!(!result.blocked);
+    assert!(result.estimated_tokens <= result.input_budget_tokens);
+    assert!(result
+        .included_sections
+        .iter()
+        .any(|name| name == "reviewed_history_summary"));
+    assert!(result
+        .included_sections
+        .iter()
+        .any(|name| name == "recent_commands"));
+    assert!(result.prompt.contains("inspect current workspace evidence"));
+    assert!(result.prompt.contains("recent correction 3"));
+    assert!(result
+        .truncated_sections
+        .iter()
+        .any(|name| name == "execution_outcomes"));
+    assert!(!result.prompt.contains("resolved request 0"));
+}
+
+#[test]
+fn budget_warning_uses_input_estimate_and_summary_exhaustion_stays_blocked() {
+    let mut session = session_with_native_ids(BTreeMap::new());
+    let events = vec![event(
+        "session.agent.started",
+        "codex",
+        serde_json::json!({"prompt":"x".repeat(12_000)}),
+    )];
+    let measured = pack(&session, &events, 100_000);
+    let budget =
+        measured.estimated_tokens + 512 + profile("codex", true, 100_000).reserved_output_tokens;
+    let close = pack(&session, &events, budget);
+    assert!(!close.blocked);
+    assert!(close.warnings.iter().any(|w| w.contains("80%")));
+    session
+        .continuity
+        .compactions
+        .push(baize_core::ContextCompaction {
+            id: baize_core::EventId::new(),
+            source_event_ids: vec![],
+            summary: "中".repeat(10_000),
+            active: true,
+        });
+    assert!(pack(&session, &[], budget).blocked);
+}
+
+#[test]
 fn missed_user_requests_are_not_limited_to_eight_messages_or_clipped() {
     let session = session_with_native_ids(BTreeMap::new());
     let events = (0..24)
@@ -101,6 +193,8 @@ fn unverified_legacy_or_replaced_native_ids_never_skip_history() {
     session.continuity.checkpoints.insert(
         "codex".into(),
         baize_core::ProviderCheckpoint {
+            compaction_id: None,
+            compacted_event_ids: vec![],
             native_session_id: "different".into(),
             through_event_id: events[0].id.clone(),
             pending_event_ids: vec![],
@@ -137,6 +231,8 @@ fn omitted_stream_item_is_reconstructed_before_receipt_filtering() {
     session.continuity.checkpoints.insert(
         "codex".into(),
         baize_core::ProviderCheckpoint {
+            compaction_id: None,
+            compacted_event_ids: vec![],
             native_session_id: "native".into(),
             through_event_id: events[2].id.clone(),
             pending_event_ids: vec![events[0].id.clone()],
@@ -276,6 +372,8 @@ fn same_provider_native_resume_avoids_duplicate_history() {
     session.continuity.checkpoints.insert(
         "codex".into(),
         baize_core::ProviderCheckpoint {
+            compaction_id: None,
+            compacted_event_ids: vec![],
             native_session_id: "native_1".into(),
             through_event_id: events[0].id.clone(),
             pending_event_ids: vec![],
@@ -325,6 +423,8 @@ fn provider_switch_includes_cross_provider_delta() {
     session.continuity.checkpoints.insert(
         "codex".into(),
         baize_core::ProviderCheckpoint {
+            compaction_id: None,
+            compacted_event_ids: vec![],
             native_session_id: "native_1".into(),
             through_event_id: events[0].id.clone(),
             pending_event_ids: vec![],

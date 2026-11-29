@@ -219,6 +219,7 @@ pub(crate) enum ContinuityCommand {
     Requirements,
     Reconcile { turn_id: String },
     ResetProvider { provider_id: String },
+    Compact { arguments: String },
 }
 
 pub(crate) fn parse_command(prompt: &str) -> Option<Result<ContinuityCommand>> {
@@ -228,6 +229,7 @@ pub(crate) fn parse_command(prompt: &str) -> Option<Result<ContinuityCommand>> {
         .unwrap_or((prompt.trim(), ""));
     let rest = rest.trim();
     Some(match command {
+        "/compact" => Ok(ContinuityCommand::Compact {arguments:rest.into()}),
         "/remember" => rest.split_once(char::is_whitespace)
             .map(|(key, text)| ContinuityCommand::Remember { key: key.into(), text: text.trim().into() })
             .context("Usage: /remember <key> <requirement text>"),
@@ -246,6 +248,9 @@ pub(crate) fn apply_command(
     command: ContinuityCommand,
     prompt: &str,
 ) -> Result<serde_json::Value> {
+    if let ContinuityCommand::Compact { arguments } = &command {
+        return crate::compaction::execute(state, id, crate::compaction::parse(arguments)?);
+    }
     let mut session =
         with_store(state, |store| store.get_task_session(id))?.context("session not found")?;
     let baseline = session.clone();
@@ -261,6 +266,7 @@ pub(crate) fn apply_command(
         serde_json::json!({"prompt":prompt,"command":command}),
     );
     let message = match command {
+        ContinuityCommand::Compact { .. } => anyhow::bail!("Invalid compaction dispatch"),
         ContinuityCommand::Remember { key, text } => {
             if key.is_empty()
                 || key.len() > 100
