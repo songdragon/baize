@@ -45,6 +45,8 @@ Use fake executors, fixtures, and temporary workspaces for automated regression 
 
 Long-session context management now supports local reviewed compaction with source inspection, retained requests, immutable original events, durable summary versions and separate summary-delivery receipts. CLI/HTTP/TUI share daemon operations; no model is called to prepare candidates. Budget exhaustion remains blocked when necessary original input cannot safely fit. See [long-session context](long-session-context.md) for scope and independent real acceptance.
 
+The [TUI context workbench](context-workbench.md) adds turn-based source selection, independent durable review drafts, read-only before/after budget simulation, explicit application and version revocation. Its release PTY acceptance uses the production terminal runtime with an isolated configuration and provider-rejecting daemon; it does not spend model quota.
+
 ### 1. Core Model
 
 - Workspace and project identity;

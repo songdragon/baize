@@ -298,6 +298,7 @@ dependencies = [
  "crossterm",
  "dirs",
  "ratatui",
+ "serde",
  "serde_json",
  "tempfile",
  "unicode-segmentation",

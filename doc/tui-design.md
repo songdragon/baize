@@ -70,7 +70,7 @@
 
 ## 当前验证记录
 
-长会话的预算估算、压缩计划/来源/历史、可编辑审阅和撤回见 [长会话上下文管理](long-session-context.md)。Ctrl-K 的 Review long-session context compaction 保留草稿；`/compact` 为受独立 capability 检查的本地操作，不发送给 provider。当前候选为本地摘录，需要用户确认已解决范围和摘要充分性。
+长会话的预算估算、压缩计划/来源/历史、可编辑审阅和撤回见 [长会话上下文管理](long-session-context.md)。Ctrl-K 搜索 workbench 打开[交互工作台](context-workbench.md)，用键盘选择保留回合、读取完整来源、编辑独立摘要草稿、模拟目标预算、确认应用和撤回。主输入与附件保留，工作台草稿按 workspace/session 保存为 v3；旧 v1/v2 输入可读取，旧客户端遇到 v3 需保留文件并升级。`/compact` 继续为本地操作，不发送给 provider。候选仍为本地摘录，需要用户确认已解决范围和摘要充分性。
 
 2026-11-25 本地验证通过：
 

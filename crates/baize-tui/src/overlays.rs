@@ -42,6 +42,10 @@ pub(super) fn render_overlay(
     state: &TuiState,
     overlay: Overlay,
 ) {
+    if overlay == Overlay::ContextReview {
+        context_review::render(frame, area, state);
+        return;
+    }
     let width = area.width.saturating_sub(4).min(90);
     let height =
         area.height
@@ -59,6 +63,7 @@ pub(super) fn render_overlay(
     );
     frame.render_widget(Clear, popup);
     let title = match overlay {
+        Overlay::ContextReview => "Context workbench",
         Overlay::Help => "Keyboard help · ↑↓ scroll",
         Overlay::Commands => "Commands",
         Overlay::Sessions => "Open conversation",
@@ -67,6 +72,7 @@ pub(super) fn render_overlay(
     };
     let mut lines = vec![];
     match overlay {
+        Overlay::ContextReview => {}
         Overlay::Cancel => {
             lines.push(Line::raw(
                 state.ui.cancel_session_id.clone().unwrap_or_default(),

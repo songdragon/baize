@@ -25,6 +25,10 @@ pub(crate) struct ActionResult {
 }
 
 pub(super) fn request_action(state: &mut TuiState, task: &mut Option<UiTask>, action: Action) {
+    if action == Action::Compaction {
+        context_review::open(state, task);
+        return;
+    }
     if task.is_some() {
         state.ui.notice = Some("Wait for the current background operation".into());
         return;

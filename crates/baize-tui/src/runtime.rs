@@ -20,7 +20,13 @@ fn restore_terminal() {
 
 pub fn run() -> Result<()> {
     let config = baize_config::load_or_default()?;
-    let _ = DAEMON_ADDRESS.set(configured_daemon_address(&config)?);
+    run_with_config(config)
+}
+
+/// Run the terminal workbench using the caller's configuration.
+/// The CLI uses the normal config; isolated acceptance supplies a loopback daemon.
+pub fn run_with_config(config: baize_config::BaizeConfig) -> Result<()> {
+    initialize_address(&DAEMON_ADDRESS, configured_daemon_address(&config)?)?;
     let launch = ensure_daemon_running().unwrap_or_else(|error| DaemonLaunch {
         status: format!("daemon: unavailable ({error:#})"),
         guard: None,
@@ -42,6 +48,16 @@ pub fn run() -> Result<()> {
     // The persistent daemon outlives this client, including when a turn is still running.
     let _daemon = launch.guard;
     run_app(&mut terminal, launch.status)
+}
+
+fn initialize_address(slot: &OnceLock<SocketAddr>, address: SocketAddr) -> Result<()> {
+    if let Err(address) = slot.set(address) {
+        anyhow::ensure!(
+            slot.get() == Some(&address),
+            "TUI daemon address was already initialized differently"
+        );
+    }
+    Ok(())
 }
 
 fn run_app(
@@ -78,6 +94,7 @@ fn run_app(
         );
         poll_prompt_task(&mut state, &mut prompt_task);
         poll_ui_task(&mut state, &mut ui_task);
+        context_review::poll_pending(&mut state, &mut ui_task);
         if state.ui.session_status == "Canceled" && prompt_task.is_some() {
             detach_prompt_task_after_cancel(&mut state, &mut prompt_task);
         }
@@ -103,6 +120,9 @@ fn run_app(
                 }
                 break;
             }
+            Event::Paste(text) if state.ui.overlay == Some(Overlay::ContextReview) => {
+                context_review::paste(&mut state, &text)
+            }
             Event::Paste(text) if state.ui.overlay.is_some() => {
                 state
                     .ui
@@ -111,6 +131,11 @@ fn run_app(
                 state.ui.menu_index = 0;
             }
             Event::Paste(text) => handle_paste(&mut state, &text),
+            Event::Mouse(mouse) if state.ui.overlay == Some(Overlay::ContextReview) => {
+                if let Some(r) = state.ui.context_review.as_mut() {
+                    r.scroll_by_mouse(mouse.kind);
+                }
+            }
             Event::Mouse(mouse) => match mouse.kind {
                 MouseEventKind::ScrollUp if state.ui.focus == Focus::Inspector => {
                     state.ui.inspector_scroll = state.ui.inspector_scroll.saturating_sub(3)
@@ -139,12 +164,24 @@ pub(super) fn handle_key(
     }
     if key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('c' | 'q'))
     {
+        if state.ui.overlay == Some(Overlay::ContextReview) {
+            state.ui.review_return_on_quit = true;
+        }
         return run_command(state, CommandId::Quit, prompt, ui);
+    }
+    if state.ui.overlay == Some(Overlay::ContextReview) {
+        context_review::handle_key(state, key, ui);
+        return Ok(false);
     }
     if let Some(overlay) = state.ui.overlay {
         match key.code {
             KeyCode::Esc => {
-                state.ui.overlay = None;
+                state.ui.overlay = if overlay == Overlay::Quit && state.ui.review_return_on_quit {
+                    Some(Overlay::ContextReview)
+                } else {
+                    None
+                };
+                state.ui.review_return_on_quit = false;
                 state.ui.cancel_session_id = None;
             }
             KeyCode::Enter if overlay == Overlay::Quit => return Ok(true),
@@ -382,6 +419,20 @@ pub(super) fn open_selected(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn injected_runtime_validates_address_before_terminal_and_rejects_conflicting_initialization() {
+        let slot = OnceLock::new();
+        let address = "127.0.0.1:12345".parse().unwrap();
+        initialize_address(&slot, address).unwrap();
+        initialize_address(&slot, address).unwrap();
+        assert!(initialize_address(&slot, "127.0.0.1:12346".parse().unwrap()).is_err());
+        let mut config = baize_config::BaizeConfig::default();
+        config.daemon.host = "invalid-host".into();
+        assert!(run_with_config(config)
+            .unwrap_err()
+            .to_string()
+            .contains("IP address"));
+    }
     #[test]
     fn process_focus_preserves_draft_and_enter_opens_details_without_submitting() {
         let mut state = TuiState {
