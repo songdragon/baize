@@ -1,5 +1,41 @@
 use super::*;
 
+#[test]
+fn review_turns_keep_protected_and_retained_sources_visible_and_summary_validation_is_shared() {
+    let (session, events) = fixture();
+    let p = plan(&session, &events, &[events[6].id.clone()]).unwrap();
+    assert_eq!(p.review_turns.len(), 10);
+    assert_eq!(p.review_turns[1]["protection"], "failed");
+    assert_eq!(p.review_turns[2]["retained"], true);
+    assert_eq!(p.review_turns[2]["can_retain"], true);
+    assert_eq!(
+        p.review_turns[2]["source_event_ids"][0],
+        json!(events[6].id)
+    );
+    assert_eq!(p.review_turns[9]["can_retain"], false);
+    assert_eq!(p.review_turns[9]["protection"], "recent");
+    assert_eq!(
+        validate_summary("  Reviewed 中文  ".into()).unwrap(),
+        "Reviewed 中文"
+    );
+    for text in ["".into(), "TOKEN=private".into(), "中".repeat(8001)] {
+        assert!(validate_summary(text).is_err());
+    }
+}
+
+#[test]
+fn review_distinguishes_missing_terminal_evidence_and_legacy_canceled_completions() {
+    let (session, mut events) = fixture();
+    events[2].payload = json!({"status":"canceled"});
+    let missing = events[8].id.clone();
+    events.retain(|event| event.id != missing);
+    let p = plan(&session, &events, &[]).unwrap();
+    assert_eq!(p.review_turns[0]["protection"], "canceled");
+    assert_eq!(p.review_turns[2]["protection"], "unknown");
+    assert!(!p.source_event_ids.contains(&events[0].id));
+    assert!(!p.source_event_ids.contains(&events[6].id));
+}
+
 fn fixture() -> (TaskSession, Vec<BaizeEvent>) {
     let now = chrono::Utc::now();
     let session = TaskSession {

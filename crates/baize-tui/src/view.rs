@@ -21,6 +21,10 @@ pub(super) fn panel_block(title: &str, focused: bool) -> Block<'static> {
 
 pub fn render(frame: &mut Frame<'_>, state: &TuiState) {
     let area = frame.area();
+    if state.ui.overlay == Some(Overlay::ContextReview) {
+        context_review::render(frame, area, state);
+        return;
+    }
     frame.render_widget(
         Block::default().style(Style::default().bg(BG).fg(TEXT)),
         area,
@@ -325,6 +329,7 @@ mod tests {
                 if width >= 80 {
                     assert!(
                         format!("{:?}", terminal.backend().buffer()).contains(match overlay {
+                            Overlay::ContextReview => "Context workbench",
                             Overlay::Help => "Keyboard help · ↑↓ scroll",
                             Overlay::Commands => "No matches",
                             Overlay::Sessions => "No matches",

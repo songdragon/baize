@@ -1,5 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 mod compaction;
+mod context_review;
 use compaction::{compaction_lines, require_compaction_runtime};
 use crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
@@ -207,6 +208,7 @@ struct SelectedSessionLoad {
 
 #[derive(Debug)]
 enum UiTaskCompletion {
+    ContextReview(Box<context_review::ReviewReply>),
     InitialLoad(InitialLoadResult),
     PermissionRefresh(Vec<PermissionView>),
     SelectedSessionLoad(SelectedSessionLoad),
@@ -326,7 +328,7 @@ use transcript::*;
 mod state;
 use state::*;
 mod transport;
-pub use runtime::run;
+pub use runtime::{run, run_with_config};
 use transport::*;
 pub use view::render;
 

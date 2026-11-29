@@ -83,6 +83,7 @@ pub(super) fn poll_ui_task(state: &mut TuiState, ui_task: &mut Option<UiTask>) {
             *ui_task = None;
         }
         Ok(Err(error)) => {
+            context_review::worker_failed(state, &error);
             state.background_status = None;
             state.ui.notice = Some(format!(
                 "Request failed: {error}. Refresh with Ctrl-R; do not repeat an uncertain action."
@@ -92,6 +93,7 @@ pub(super) fn poll_ui_task(state: &mut TuiState, ui_task: &mut Option<UiTask>) {
         }
         Err(TryRecvError::Empty) => {}
         Err(TryRecvError::Disconnected) => {
+            context_review::worker_failed(state, "worker disconnected");
             state.background_status = None;
             state.push_message("background task disconnected".to_string());
             *ui_task = None;
@@ -177,6 +179,7 @@ pub(super) fn start_ui_task(
 
 pub(super) fn apply_ui_task_completion(state: &mut TuiState, completion: UiTaskCompletion) {
     match completion {
+        UiTaskCompletion::ContextReview(reply) => context_review::apply_reply(state, *reply),
         UiTaskCompletion::InitialLoad(result) => apply_initial_load_result(state, result),
         UiTaskCompletion::WorkspaceLoad {
             workspace_id,

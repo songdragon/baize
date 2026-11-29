@@ -38,7 +38,7 @@ pub(super) const COMMANDS: &[(CommandId, &str, &str)] = &[
     (CommandId::Details, "Refresh changes and context", "F5"),
     (
         CommandId::Compaction,
-        "Review long-session context compaction",
+        "Context workbench · review long-session compaction",
         "/compact",
     ),
     (

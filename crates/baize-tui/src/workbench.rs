@@ -46,6 +46,7 @@ impl Panel {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Overlay {
+    ContextReview,
     Help,
     Commands,
     Sessions,
@@ -55,6 +56,9 @@ pub(crate) enum Overlay {
 
 #[derive(Debug, Clone)]
 pub(crate) struct UiState {
+    pub context_review: Option<context_review::ReviewState>,
+    pub context_review_drafts: HashMap<String, context_review::ReviewDraft>,
+    pub review_return_on_quit: bool,
     pub output: ConversationOutput,
     pub stderr_seen: bool,
     pub wrap_width: u16,
@@ -86,6 +90,9 @@ pub(crate) struct UiState {
 impl Default for UiState {
     fn default() -> Self {
         Self {
+            context_review: None,
+            context_review_drafts: HashMap::new(),
+            review_return_on_quit: false,
             output: ConversationOutput::default(),
             stderr_seen: false,
             wrap_width: 75,

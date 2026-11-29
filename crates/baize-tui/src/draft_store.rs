@@ -27,7 +27,7 @@ fn read_document(path: &Path) -> Result<Value> {
         Err(error) => return Err(error).context("read draft file"),
     };
     anyhow::ensure!(
-        matches!(data["version"].as_u64(), Some(1 | 2)) && data["workspaces"].is_object(),
+        matches!(data["version"].as_u64(), Some(1..=3)) && data["workspaces"].is_object(),
         "unsupported or malformed draft file"
     );
     if data["version"] == 1 {
@@ -84,12 +84,29 @@ impl DraftStore {
         let recovery_count = recovery.len();
         state.ui.drafts = drafts;
         state.ui.recovery_drafts = recovery;
+        state.ui.context_review_drafts = serde_json::from_value(
+            value
+                .get("context_reviews")
+                .cloned()
+                .unwrap_or_else(|| json!({})),
+        )
+        .context("decode context review drafts")?;
+        anyhow::ensure!(
+            state
+                .ui
+                .context_review_drafts
+                .values()
+                .all(|draft| draft.summary.len() <= 24_000 && draft.keep.len() <= 64),
+            "invalid context review draft limits"
+        );
         restore_draft(state);
         state.ui.drafts_persisted = true;
         if recovery_count > 0 {
             state.ui.notice = Some("Stored submissions or legacy drafts need Ctrl-K recovery after checking history. Ctrl-L opens the latest session.".into());
         } else if count > 0 {
             state.ui.notice = Some("Local drafts recovered. Review recorded history before sending; Ctrl-L opens the latest session.".into());
+        } else if !state.ui.context_review_drafts.is_empty() {
+            state.ui.notice = Some("Saved context review drafts are available through Ctrl-K after opening their session.".into());
         }
         Ok(Self {
             path,
@@ -150,6 +167,9 @@ impl DraftStore {
         // Serialize read/modify/write across workspaces and detect stale writers
         // within a workspace. This deliberately does not merge concurrent edits.
         document["workspaces"][&self.workspace] = current.clone();
+        if current.get("context_reviews").is_some() {
+            document["version"] = json!(3);
+        }
         write_atomic(&self.path, &serde_json::to_vec_pretty(&document)?)?;
         self.previous = current;
         Ok(())

@@ -2,20 +2,27 @@ use super::*;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+#[cfg(test)]
 pub(super) fn cursor_byte(state: &TuiState) -> usize {
-    let cursor = state.ui.cursor.min(state.input.len());
-    state
-        .input
-        .grapheme_indices(true)
+    cursor_in(&state.input, state.ui.cursor)
+}
+
+fn cursor_in(text: &str, position: usize) -> usize {
+    let cursor = position.min(text.len());
+    text.grapheme_indices(true)
         .map(|(i, _)| i)
-        .chain(std::iter::once(state.input.len()))
+        .chain(std::iter::once(text.len()))
         .take_while(|i| *i <= cursor)
         .last()
         .unwrap_or(0)
 }
 
 pub(super) fn insert_text(state: &mut TuiState, text: &str) {
-    let cursor = cursor_byte(state);
+    insert_at(&mut state.input, &mut state.ui.cursor, text);
+}
+
+pub(super) fn insert_at(input: &mut String, position: &mut usize, text: &str) {
+    let cursor = cursor_in(input, *position);
     // Control sequences from pasted text must never become terminal commands.
     let clean: String = text
         .replace("\r\n", "\n")
@@ -23,89 +30,82 @@ pub(super) fn insert_text(state: &mut TuiState, text: &str) {
         .chars()
         .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))
         .collect();
-    state.input.insert_str(cursor, &clean);
-    state.ui.cursor = cursor + clean.len();
+    input.insert_str(cursor, &clean);
+    *position = cursor + clean.len();
 }
 
 pub(super) fn edit_key(state: &mut TuiState, key: KeyEvent) -> bool {
-    let cursor = cursor_byte(state);
-    let previous = state.input[..cursor]
+    edit_text(&mut state.input, &mut state.ui.cursor, key)
+}
+
+pub(super) fn edit_text(input: &mut String, position: &mut usize, key: KeyEvent) -> bool {
+    let cursor = cursor_in(input, *position);
+    let previous = input[..cursor]
         .grapheme_indices(true)
         .next_back()
         .map(|(i, _)| i)
         .unwrap_or(0);
-    let next = state.input[cursor..]
+    let next = input[cursor..]
         .graphemes(true)
         .next()
         .map(|s| cursor + s.len())
         .unwrap_or(cursor);
     match key.code {
-        KeyCode::Left => state.ui.cursor = previous,
-        KeyCode::Right => state.ui.cursor = next,
+        KeyCode::Left => *position = previous,
+        KeyCode::Right => *position = next,
         KeyCode::Up | KeyCode::Down => {
-            let start = state.input[..cursor]
-                .rfind('\n')
-                .map(|i| i + 1)
-                .unwrap_or(0);
-            let column = state.input[start..cursor].graphemes(true).count();
+            let start = input[..cursor].rfind('\n').map(|i| i + 1).unwrap_or(0);
+            let column = input[start..cursor].graphemes(true).count();
             let target = if key.code == KeyCode::Up {
                 if start == 0 {
                     0
                 } else {
-                    state.input[..start - 1]
-                        .rfind('\n')
-                        .map(|i| i + 1)
-                        .unwrap_or(0)
+                    input[..start - 1].rfind('\n').map(|i| i + 1).unwrap_or(0)
                 }
             } else {
-                state.input[cursor..]
+                input[cursor..]
                     .find('\n')
                     .map(|i| cursor + i + 1)
                     .unwrap_or(start)
             };
-            let end = state.input[target..]
+            let end = input[target..]
                 .find('\n')
                 .map(|i| target + i)
-                .unwrap_or(state.input.len());
-            state.ui.cursor = state.input[target..end]
+                .unwrap_or(input.len());
+            *position = input[target..end]
                 .grapheme_indices(true)
                 .nth(column)
                 .map(|(i, _)| target + i)
                 .unwrap_or(end);
         }
-        KeyCode::Home => {
-            state.ui.cursor = state.input[..cursor]
-                .rfind('\n')
-                .map(|i| i + 1)
-                .unwrap_or(0)
-        }
+        KeyCode::Home => *position = input[..cursor].rfind('\n').map(|i| i + 1).unwrap_or(0),
         KeyCode::End => {
-            state.ui.cursor = state.input[cursor..]
+            *position = input[cursor..]
                 .find('\n')
                 .map(|i| cursor + i)
-                .unwrap_or(state.input.len())
+                .unwrap_or(input.len())
         }
         KeyCode::Backspace => {
-            state.input.replace_range(previous..cursor, "");
-            state.ui.cursor = previous;
+            input.replace_range(previous..cursor, "");
+            *position = previous;
         }
         KeyCode::Delete => {
-            state.input.replace_range(cursor..next, "");
-            state.ui.cursor = cursor;
+            input.replace_range(cursor..next, "");
+            *position = cursor;
         }
         KeyCode::Enter
             if key
                 .modifiers
                 .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT) =>
         {
-            insert_text(state, "\n")
+            insert_at(input, position, "\n")
         }
         KeyCode::Char(ch)
             if !key
                 .modifiers
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
         {
-            insert_text(state, &ch.to_string())
+            insert_at(input, position, &ch.to_string())
         }
         _ => return false,
     }
@@ -114,12 +114,16 @@ pub(super) fn edit_key(state: &mut TuiState, key: KeyEvent) -> bool {
 
 // Render the same visual rows used for cursor placement, including CJK and emoji clusters.
 pub(super) fn editor_rows(state: &TuiState, width: u16) -> (Vec<String>, usize, u16) {
+    text_rows(&state.input, state.ui.cursor, width)
+}
+
+pub(super) fn text_rows(input: &str, position: usize, width: u16) -> (Vec<String>, usize, u16) {
     let width = usize::from(width.max(2));
-    let cursor = cursor_byte(state);
+    let cursor = cursor_in(input, position);
     let mut rows = vec![String::new()];
     let (mut row, mut col) = (0, 0);
     let (mut cursor_row, mut cursor_col) = (0, 0);
-    for (offset, grapheme) in state.input.grapheme_indices(true) {
+    for (offset, grapheme) in input.grapheme_indices(true) {
         if offset == cursor {
             cursor_row = row;
             cursor_col = col;
@@ -144,7 +148,7 @@ pub(super) fn editor_rows(state: &TuiState, width: u16) -> (Vec<String>, usize, 
         rows[row].push_str(display);
         col += size;
     }
-    if cursor == state.input.len() {
+    if cursor == input.len() {
         cursor_row = row;
         cursor_col = col;
     }
@@ -154,6 +158,32 @@ pub(super) fn editor_rows(state: &TuiState, width: u16) -> (Vec<String>, usize, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn independent_summary_editor_preserves_unicode_boundaries_and_sanitizes_paste() {
+        let (mut text, mut cursor) = ("中👩‍💻".to_string(), usize::MAX);
+        insert_at(&mut text, &mut cursor, "\r\nreview\u{1b}[31m");
+        assert_eq!(text, "中👩‍💻\nreview[31m");
+        cursor = "中👩‍💻".len();
+        edit_text(
+            &mut text,
+            &mut cursor,
+            KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE),
+        );
+        assert_eq!(text, "中\nreview[31m");
+        cursor = 1;
+        edit_text(
+            &mut text,
+            &mut cursor,
+            KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE),
+        );
+        assert_eq!(text, "\nreview[31m");
+        assert!(!text_rows(&text, usize::MAX, 0).0.is_empty());
+        assert!(!edit_text(
+            &mut text,
+            &mut cursor,
+            KeyEvent::new(KeyCode::F(12), KeyModifiers::NONE)
+        ));
+    }
     #[test]
     fn edits_graphemes_in_middle_and_preserves_multiline_paste() {
         let mut state = TuiState::default();

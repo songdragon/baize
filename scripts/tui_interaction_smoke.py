@@ -25,14 +25,14 @@ from pathlib import Path
 
 
 class Client:
-    def __init__(self, binary, draft_directory):
+    def __init__(self, binary, draft_directory, *, environment=None, workspace=None):
         self.master, self.slave = pty.openpty()
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", 38, 112, 0, 0))
         self.original = termios.tcgetattr(self.slave)
         self.output = bytearray()
-        env = dict(os.environ, TERM="xterm-256color", BAIZE_DATA_DIR=str(draft_directory))
+        env = {**os.environ, **(environment or {}), "TERM":"xterm-256color", "BAIZE_DATA_DIR":str(draft_directory)}
         self.process = subprocess.Popen(
-            [str(binary), "tui"], stdin=self.slave, stdout=self.slave, stderr=self.slave, env=env
+            [str(binary), "tui"], stdin=self.slave, stdout=self.slave, stderr=self.slave, env=env, cwd=workspace
         )
         try:
             self.drain(1.5)

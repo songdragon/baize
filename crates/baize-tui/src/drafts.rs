@@ -53,10 +53,15 @@ pub(super) fn draft_snapshot(state: &TuiState) -> Result<Value> {
     drafts.retain(|_, (text, _, images)| !text.is_empty() || !images.is_empty());
     let mut recovery = state.ui.recovery_drafts.clone();
     recovery.retain(|_, (text, _, images)| !text.is_empty() || !images.is_empty());
-    Ok(json!({
+    let mut value = json!({
         "drafts":serde_json::to_value(drafts).context("serialize client drafts")?,
         "submissions":serde_json::to_value(recovery).context("serialize recoverable submissions")?
-    }))
+    });
+    if !state.ui.context_review_drafts.is_empty() {
+        value["context_reviews"] = serde_json::to_value(&state.ui.context_review_drafts)
+            .context("serialize context review drafts")?;
+    }
+    Ok(value)
 }
 
 #[cfg(test)]

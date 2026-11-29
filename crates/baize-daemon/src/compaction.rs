@@ -26,6 +26,14 @@ pub(crate) enum Request {
         confirm_resolved: bool,
         confirm_summary: bool,
     },
+    Preview {
+        plan_id: String,
+        #[serde(default)]
+        keep_event_ids: Vec<EventId>,
+        summary: String,
+        provider_id: String,
+        prompt: String,
+    },
     History,
     Source {
         event_id: EventId,
@@ -42,6 +50,7 @@ struct Plan {
     keep_event_ids: Vec<EventId>,
     protected_event_ids: Vec<EventId>,
     sources: Vec<Value>,
+    review_turns: Vec<Value>,
     candidate_summary: String,
     candidate_is_excerpt: bool,
     status: &'static str,
@@ -68,12 +77,33 @@ fn plan(session: &TaskSession, events: &[BaizeEvent], keep: &[EventId]) -> Resul
     let mut candidates = BTreeSet::new();
     let mut group = Vec::new();
     let mut successful = false;
+    let mut outcome = "unknown";
     let mut index = 0;
     let mut begun = false;
+    let mut review_turns = Vec::new();
+    let previews = messages
+        .iter()
+        .map(|m| {
+            (
+                m.source.event_id.0.as_str(),
+                crate::context::prompt_preview(&m.text)
+                    .chars()
+                    .take(180)
+                    .collect::<String>(),
+            )
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
     let flush = |group: &mut Vec<EventId>,
                  success: bool,
                  index: usize,
-                 candidates: &mut BTreeSet<String>| {
+                 candidates: &mut BTreeSet<String>,
+                 review_turns: &mut Vec<Value>,
+                 outcome: &str| {
+        let retained = group.iter().any(|id| keep.contains(id));
+        let eligible = success && index < recent && !group.is_empty();
+        if let Some(first) = group.first() {
+            review_turns.push(json!({"number":index+1,"source_event_ids":group,"can_retain":eligible,"retained":retained,"protection":if !success {outcome} else if index>=recent {"recent"} else if retained {"retained"} else {"candidate"},"preview":previews.get(first.0.as_str())}));
+        }
         if success && index < recent && !group.iter().any(|id| keep.contains(id)) {
             candidates.extend(group.iter().map(|id| id.0.clone()));
         }
@@ -82,22 +112,51 @@ fn plan(session: &TaskSession, events: &[BaizeEvent], keep: &[EventId]) -> Resul
     for event in events {
         if event.event_type == "session.agent.started" {
             if begun {
-                flush(&mut group, successful, index, &mut candidates);
+                flush(
+                    &mut group,
+                    successful,
+                    index,
+                    &mut candidates,
+                    &mut review_turns,
+                    outcome,
+                );
                 index += 1;
             }
             begun = true;
             successful = false;
+            outcome = "unknown";
         }
         if begun && message_ids.contains(event.id.0.as_str()) {
             group.push(event.id.clone());
         }
         match event.event_type.as_str() {
-            "session.agent.completed" => successful = true,
-            "session.agent.failed" | "session.agent.ignored" => successful = false,
+            "session.agent.completed" => {
+                successful = event.payload["status"] != "canceled";
+                outcome = if successful { "completed" } else { "canceled" };
+            }
+            "session.agent.failed" => {
+                successful = false;
+                outcome = if event.payload["active_turn"]["uncertain"] == true {
+                    "unknown"
+                } else {
+                    "failed"
+                };
+            }
+            "session.agent.ignored" => {
+                successful = false;
+                outcome = "ignored";
+            }
             _ => {}
         }
     }
-    flush(&mut group, successful, index, &mut candidates);
+    flush(
+        &mut group,
+        successful,
+        index,
+        &mut candidates,
+        &mut review_turns,
+        outcome,
+    );
     ensure!(
         keep.iter()
             .all(|id| messages.iter().any(|m| m.source.event_id == *id)),
@@ -145,7 +204,46 @@ fn plan(session: &TaskSession, events: &[BaizeEvent], keep: &[EventId]) -> Resul
     retained.dedup();
     ensure!(retained.len() == keep.len(), "Duplicate retained source ID");
     let identity = serde_json::to_vec(&(session, events, &retained))?;
-    Ok(Plan {plan_id:format!("{:x}",Sha256::digest(identity)),source_event_ids:source_ids,keep_event_ids:retained,protected_event_ids:protected,sources,candidate_summary:summary.trim().into(),candidate_is_excerpt:excerpt,status:if session.continuity.active_turn.is_some(){"blocked"}else if candidates.is_empty(){"empty"}else{"ready"},warning:"Local draft, possibly incomplete. Inspect sources; edit if needed. Apply confirms every covered request is resolved and this summary is sufficient. Keep unfinished requests by source ID. Last four turns, failed/unknown turns and requirements remain original. No model call. Revocation affects future context only."})
+    Ok(Plan {plan_id:format!("{:x}",Sha256::digest(identity)),source_event_ids:source_ids,keep_event_ids:retained,protected_event_ids:protected,sources,review_turns,candidate_summary:summary.trim().into(),candidate_is_excerpt:excerpt,status:if session.continuity.active_turn.is_some(){"blocked"}else if candidates.is_empty(){"empty"}else{"ready"},warning:"Local draft, possibly incomplete. Inspect sources; edit if needed. Apply confirms every covered request is resolved and this summary is sufficient. Keep unfinished requests by source ID. Last four turns, failed/unknown turns and requirements remain original. No model call. Revocation affects future context only."})
+}
+
+fn validate_summary(summary: String) -> Result<String> {
+    let summary = summary.trim().to_string();
+    ensure!(
+        !summary.is_empty() && summary.len() <= 24_000,
+        "Summary must be 1..24000 bytes"
+    );
+    ensure!(
+        crate::context::prompt_preview(&summary) == summary,
+        "Remove sensitive values from the summary before applying"
+    );
+    Ok(summary)
+}
+
+fn install_summary(
+    session: &mut TaskSession,
+    prepared: &Plan,
+    summary: String,
+) -> ContextCompaction {
+    for previous in &mut session.continuity.compactions {
+        previous.active = false;
+    }
+    // Newly retained originals can precede a receipt's anchor.
+    for receipt in session.continuity.checkpoints.values_mut() {
+        for id in &receipt.compacted_event_ids {
+            if !prepared.source_event_ids.contains(id) && !receipt.pending_event_ids.contains(id) {
+                receipt.pending_event_ids.push(id.clone());
+            }
+        }
+    }
+    let compact = ContextCompaction {
+        id: EventId::new(),
+        source_event_ids: prepared.source_event_ids.clone(),
+        summary,
+        active: true,
+    };
+    session.continuity.compactions.push(compact.clone());
+    compact
 }
 
 pub(crate) fn execute(state: &AppState, id: &TaskSessionId, request: Request) -> Result<Value> {
@@ -160,6 +258,85 @@ pub(crate) fn execute(state: &AppState, id: &TaskSessionId, request: Request) ->
     crate::continuity::import_requirements(state, &mut session).map_err(StorageFailure)?;
     let revoking = matches!(&request, Request::Revoke { .. });
     let value = match request {
+        Request::Preview {
+            plan_id,
+            keep_event_ids,
+            summary,
+            provider_id,
+            prompt,
+        } => {
+            let prepared = plan(&session, &events, &keep_event_ids)?;
+            ensure!(
+                prepared.plan_id == plan_id,
+                "Compaction plan changed; review a fresh plan"
+            );
+            ensure!(
+                prepared.status == "ready",
+                "No ready compaction plan; inspect running/unknown execution and protected history"
+            );
+            let provider = baize_core::ProviderId(provider_id);
+            ensure!(
+                baize_adapters::is_prompt_runtime_supported(&provider),
+                "Unsupported target provider"
+            );
+            let summary = validate_summary(summary)?;
+            let (project, routes, handoffs) = with_store(state, |store| {
+                let workspace = store
+                    .get_workspace(&session.workspace_id)?
+                    .context("workspace not found")?;
+                let project = store
+                    .get_primary_project(&workspace)?
+                    .context("project not found")?;
+                Ok((
+                    project,
+                    store.list_route_decisions_for_session(id)?,
+                    store.list_handoffs_for_session(id)?,
+                ))
+            })
+            .map_err(StorageFailure)?;
+            // Compare compression against the same workspace and dialogue snapshot.
+            let workspace_status = baize_workspace::inspect(&project.root).ok();
+            let diff_hunks = baize_workspace::diff_hunks(&project.root).unwrap_or_default();
+            let profile = crate::context::provider_context_profile(&provider, &state.config);
+            let build = |session: &TaskSession| {
+                crate::context::build_context_pack(crate::context::ContextPackInput {
+                    session,
+                    target_provider: &provider,
+                    current_prompt: &prompt,
+                    profile: &profile,
+                    workspace_status: workspace_status.as_ref(),
+                    project: &project,
+                    events: &events,
+                    route_decisions: &routes,
+                    handoffs: &handoffs,
+                    diff_hunks: &diff_hunks,
+                })
+            };
+            let before = build(&session);
+            let mut simulated = session.clone();
+            install_summary(&mut simulated, &prepared, summary);
+            let after = build(&simulated);
+            let stable = with_store(state, |store| {
+                Ok(
+                    serde_json::to_vec(&store.get_task_session(id)?.context("session not found")?)?
+                        == baseline
+                        && serde_json::to_vec(&store.list_events_for_session(
+                            id,
+                            Some(i64::MAX as u64),
+                            None,
+                        )?)? == serde_json::to_vec(&events)?,
+                )
+            })
+            .map_err(StorageFailure)?;
+            ensure!(
+                stable,
+                "Session or history changed; review again before preview"
+            );
+            return Ok(read_response(
+                &session,
+                json!({"plan_id":plan_id,"before":crate::context::summarize_context_pack(&provider,&before),"after":crate::context::summarize_context_pack(&provider,&after),"preview_only":true,"simulated":true}),
+            ));
+        }
         Request::Plan { keep_event_ids } => {
             return Ok(read_response(
                 &session,
@@ -206,39 +383,10 @@ pub(crate) fn execute(state: &AppState, id: &TaskSessionId, request: Request) ->
                 confirm_resolved && confirm_summary,
                 "Confirm covered requests resolved and summary reviewed before applying"
             );
-            let summary = summary
-                .unwrap_or(prepared.candidate_summary)
-                .trim()
-                .to_string();
-            ensure!(
-                !summary.is_empty() && summary.len() <= 24_000,
-                "Summary must be 1..24000 bytes"
-            );
-            ensure!(
-                crate::context::prompt_preview(&summary) == summary,
-                "Remove sensitive values from the summary before applying"
-            );
-            for previous in &mut session.continuity.compactions {
-                previous.active = false;
-            }
-            // Newly retained originals can precede a receipt's anchor.
-            for receipt in session.continuity.checkpoints.values_mut() {
-                for id in &receipt.compacted_event_ids {
-                    if !prepared.source_event_ids.contains(id)
-                        && !receipt.pending_event_ids.contains(id)
-                    {
-                        receipt.pending_event_ids.push(id.clone());
-                    }
-                }
-            }
-            let compact = ContextCompaction {
-                id: EventId::new(),
-                source_event_ids: prepared.source_event_ids,
-                summary,
-                active: true,
-            };
+            let summary =
+                validate_summary(summary.unwrap_or_else(|| prepared.candidate_summary.clone()))?;
+            let compact = install_summary(&mut session, &prepared, summary);
             let value = json!({"compaction":compact,"message":"Reviewed history compacted. Original events retained; no raw-delivery receipt advanced. F5 rebuilds target context."});
-            session.continuity.compactions.push(compact);
             value
         }
         Request::Revoke { compaction_id } => {

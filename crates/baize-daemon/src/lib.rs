@@ -12,4 +12,5 @@ mod state;
 #[cfg(test)]
 mod tests;
 
+pub use router::router;
 pub use state::{run, AgentExecutor, AppState};

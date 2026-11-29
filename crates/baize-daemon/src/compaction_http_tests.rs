@@ -1,6 +1,9 @@
 use super::*;
 use crate::helpers::with_store;
 
+#[path = "compaction_workbench_tests.rs"]
+mod workbench;
+
 #[tokio::test]
 async fn revocation_keeps_execution_entry_change_protection_and_never_dispatches() {
     let (mut state, _, _data, _project, executor, id, _) = setup().await;
