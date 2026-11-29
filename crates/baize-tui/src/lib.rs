@@ -1,4 +1,6 @@
 use anyhow::{anyhow, Context, Result};
+mod compaction;
+use compaction::{compaction_lines, require_compaction_runtime};
 use crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind,

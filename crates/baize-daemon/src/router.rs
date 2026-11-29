@@ -8,6 +8,10 @@ use crate::state::AppState;
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route(
+            "/sessions/:id/compaction",
+            get(handlers::compaction::inspect).post(handlers::compaction::change),
+        )
+        .route(
             "/workspaces/:id/project-config",
             get(handlers::project_config::inspect).post(handlers::project_config::change),
         )

@@ -1,7 +1,7 @@
 mod continuity;
 pub use continuity::{
-    ExecutionAttempt, ExecutionStop, ExecutionStopStatus, ProviderCheckpoint, SessionContinuity,
-    SessionRequirement,
+    ContextCompaction, ExecutionAttempt, ExecutionStop, ExecutionStopStatus, ProviderCheckpoint,
+    SessionContinuity, SessionRequirement,
 };
 
 use chrono::{DateTime, Utc};
@@ -273,6 +273,14 @@ pub struct ContextPackSection {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContextPackBuildResult {
+    #[serde(default)]
+    pub input_budget_tokens: u32,
+    #[serde(default)]
+    pub reserved_output_tokens: u32,
+    #[serde(default)]
+    pub compaction_id: Option<EventId>,
+    #[serde(default)]
+    pub compacted_event_ids: Vec<EventId>,
     pub strategy: ContextPackStrategy,
     pub prompt: String,
     pub estimated_tokens: u32,
@@ -721,6 +729,10 @@ mod tests {
     #[test]
     fn context_pack_build_result_serializes_strategy_and_sections() {
         let result = ContextPackBuildResult {
+            input_budget_tokens: 100,
+            reserved_output_tokens: 20,
+            compaction_id: None,
+            compacted_event_ids: vec![],
             strategy: ContextPackStrategy::CrossProviderDelta,
             prompt: "<baize_context/>".to_string(),
             estimated_tokens: 42,

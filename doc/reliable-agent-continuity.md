@@ -67,6 +67,8 @@ Antigravity headless 可能因无法询问命令权限而自动拒绝工具，�
 
 ## 验证证据
 
+较旧已解决的历史可经审阅摘要后继续使用原 Baize session；摘要覆盖、原文交付和撤回边界见 [长会话上下文管理](long-session-context.md)。未完成请求可按来源保留；当前用户要求和近期原文不进入默认压缩候选。
+
 自动化使用 fake executor、临时数据库/Git workspace 和 Ratatui TestBackend，不消耗模型额度。覆盖长对话、约束替换/撤销、旧数据导入、原生引用不匹配、pending stream 重组、预算拒绝、回执原子回滚、双客户端、重启、未 dispatch 的租约、失效引用、预览与 handoff 不确认交付，以及 exit 0 权限拒绝。
 
 ### 合并后的最终复验（2026-11-25）

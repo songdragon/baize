@@ -19,7 +19,34 @@ async fn main() -> Result<()> {
     );
     config.workspace.command_policy =
         acceptance_policy(std::env::var("BAIZE_ACCEPTANCE_POLICY").ok().as_deref())?.into();
+    if let Some(budget) = acceptance_budget(
+        std::env::var("BAIZE_ACCEPTANCE_CONTEXT_BUDGET")
+            .ok()
+            .as_deref(),
+    )? {
+        for provider in ["codex", "antigravity"] {
+            config
+                .context
+                .provider_token_budgets
+                .insert(provider.into(), budget);
+        }
+    }
     baize_daemon::run(config).await
+}
+
+fn acceptance_budget(value: Option<&str>) -> Result<Option<u32>> {
+    value
+        .map(|s| {
+            let budget = s
+                .parse::<u32>()
+                .context("Invalid acceptance context budget")?;
+            anyhow::ensure!(
+                (8000..=100_000).contains(&budget),
+                "Acceptance context budget must be 8000..100000"
+            );
+            Ok(budget)
+        })
+        .transpose()
 }
 
 fn acceptance_policy(policy: Option<&str>) -> Result<&str> {
@@ -33,6 +60,14 @@ fn acceptance_policy(policy: Option<&str>) -> Result<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explicit_context_budget_is_bounded_and_optional() {
+        assert_eq!(acceptance_budget(None).unwrap(), None);
+        assert_eq!(acceptance_budget(Some("12000")).unwrap(), Some(12000));
+        for value in ["0", "7999", "100001", "not-a-number"] {
+            assert!(acceptance_budget(Some(value)).is_err());
+        }
+    }
     #[test]
     fn accepts_only_the_explicitly_supported_acceptance_policies() {
         assert_eq!(acceptance_policy(None).unwrap(), "allow_project");

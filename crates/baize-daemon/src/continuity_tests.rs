@@ -468,5 +468,7 @@ mod zcode_review;
 #[path = "execution_control_tests.rs"]
 mod execution_control;
 
+#[path = "compaction_http_tests.rs"]
+mod compaction;
 #[path = "project_config_tests.rs"]
 mod project_config;

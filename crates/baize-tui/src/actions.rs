@@ -11,6 +11,7 @@ pub(crate) enum Action {
     Details,
     Requirements,
     ProjectConfig,
+    Compaction,
     Sessions,
 }
 
@@ -26,6 +27,16 @@ pub(crate) struct ActionResult {
 pub(super) fn request_action(state: &mut TuiState, task: &mut Option<UiTask>, action: Action) {
     if task.is_some() {
         state.ui.notice = Some("Wait for the current background operation".into());
+        return;
+    }
+    if action == Action::Compaction
+        && state
+            .runtime_policy
+            .as_ref()
+            .is_none_or(|p| p.native_control["context_compaction"].as_u64().unwrap_or(0) < 1)
+    {
+        state.ui.notice =
+            Some("Restart daemon with context compaction support; no operation submitted".into());
         return;
     }
     if action == Action::ProjectConfig && state.workspace_id.is_none() {
@@ -113,6 +124,7 @@ pub(super) fn request_action(state: &mut TuiState, task: &mut Option<UiTask>, ac
                 get_json(&format!("/sessions/{id}/diff"))?
             }
             Action::Requirements => get_json(&format!("/sessions/{id}/requirements"))?,
+            Action::Compaction => get_json(&format!("/sessions/{id}/compaction"))?,
             Action::ProjectConfig => get_json(&format!(
                 "/workspaces/{}/project-config",
                 workspace_id.as_deref().unwrap_or_default()
@@ -151,6 +163,13 @@ pub(super) fn apply_action(state: &mut TuiState, result: ActionResult) {
         return;
     }
     match result.action {
+        Action::Compaction => {
+            state.ui.context = result.response;
+            state.ui.panel = Panel::Context;
+            state.ui.focus = Focus::Inspector;
+            state.ui.inspector_scroll = 0;
+            state.detail_mode = true;
+        }
         Action::ProjectConfig => {
             state.ui.context = result.response;
             state.ui.panel = Panel::Context;

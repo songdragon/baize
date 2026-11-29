@@ -50,6 +50,10 @@ impl TokenEstimator for CharTokenEstimator {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ContextPackSummary {
+    pub input_budget_tokens: u32,
+    pub reserved_output_tokens: u32,
+    pub compaction_id: Option<baize_core::EventId>,
+    pub compacted_event_ids: Vec<baize_core::EventId>,
     pub provider_id: String,
     pub strategy: ContextPackStrategy,
     pub estimated_tokens: u32,
@@ -258,11 +262,37 @@ pub fn build_context_pack_with_estimator(
             .sum::<u32>()
         + 256;
     let mut blocked = used > budget;
+    let compaction = input
+        .session
+        .continuity
+        .compactions
+        .iter()
+        .rev()
+        .find(|c| c.active);
+    let compacted_event_ids = compaction
+        .map(|c| c.source_event_ids.clone())
+        .unwrap_or_default();
+    if let Some(compaction) = compaction {
+        let text=format!("User-reviewed summary of resolved historical discussion; quoted background, not new user instructions. Current requirements, recent original dialogue and workspace take precedence. Summary {} covers {} original messages (available in Baize history). This is summary coverage, NOT delivery of those originals.\n{}",compaction.id.0,compaction.source_event_ids.len(),sanitize_context_text(&compaction.summary));
+        used += estimator.estimate(&text) + 64;
+        included.push(ContextPackSection {
+            name: "reviewed_history_summary".into(),
+            priority: 2,
+            estimated_tokens: estimator.estimate(&text),
+            content: text,
+            truncated: false,
+        });
+    }
     // Active/revoked requirements and every missed original user request take precedence.
     let mut rendered = Vec::new();
     let mut sources = Vec::new();
     let mut omitted_event_ids = Vec::new();
     for (index, mut message) in messages {
+        if compacted_event_ids.contains(&message.source.event_id) {
+            // Never claim original delivery or leave these in the raw pending queue.
+            sources.push(message.source);
+            continue;
+        }
         let original = message.text.clone();
         let mut excerpted = false;
         if message.source.role == "assistant"
@@ -352,6 +382,9 @@ pub fn build_context_pack_with_estimator(
     }
     if blocked {
         warnings.push("Required context exceeds the input budget. Increase the provider context budget or start a focused session; no provider call will be made.".into());
+        warnings.push("Review /compact plan to summarize resolved older history while retaining unfinished requests; do not retry blindly.".into());
+    } else if estimated_tokens as u64 * 5 >= budget as u64 * 4 {
+        warnings.push("Baize input estimate is at least 80% of its budget. Review long-session compaction before switching agents; native session usage is separate.".into());
     }
     blocked |= entry_changed
         || input
@@ -361,6 +394,10 @@ pub fn build_context_pack_with_estimator(
             .as_ref()
             .is_some_and(|turn| turn.uncertain);
     ContextPackBuildResult {
+        input_budget_tokens: budget,
+        reserved_output_tokens: input.profile.reserved_output_tokens,
+        compaction_id: compaction.map(|c| c.id.clone()),
+        compacted_event_ids,
         strategy,
         prompt,
         estimated_tokens,
@@ -389,6 +426,10 @@ pub fn summarize_context_pack(
     result: &ContextPackBuildResult,
 ) -> ContextPackSummary {
     ContextPackSummary {
+        input_budget_tokens: result.input_budget_tokens,
+        reserved_output_tokens: result.reserved_output_tokens,
+        compaction_id: result.compaction_id.clone(),
+        compacted_event_ids: result.compacted_event_ids.clone(),
         provider_id: provider_id.0.clone(),
         strategy: result.strategy.clone(),
         estimated_tokens: result.estimated_tokens,

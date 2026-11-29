@@ -1,3 +1,4 @@
+mod compaction;
 mod context;
 mod context_history;
 mod continuity;

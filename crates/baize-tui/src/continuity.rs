@@ -3,7 +3,14 @@ use super::*;
 pub(super) fn is_continuity_command(text: &str) -> bool {
     matches!(
         text.split_whitespace().next(),
-        Some("/remember" | "/forget" | "/requirements" | "/reconcile" | "/reset-provider")
+        Some(
+            "/remember"
+                | "/forget"
+                | "/requirements"
+                | "/reconcile"
+                | "/reset-provider"
+                | "/compact"
+        )
     )
 }
 
@@ -45,6 +52,12 @@ pub(super) fn apply_continuity_status(state: &mut TuiState, value: &Value) {
 }
 
 pub(super) fn continuity_context_lines(state: &TuiState) -> Vec<Line<'static>> {
+    if state.ui.context["plan"].is_object()
+        || state.ui.context["compactions"].is_array()
+        || state.ui.context["source"].is_object()
+    {
+        return compaction_lines(&state.ui.context);
+    }
     if state.ui.context["project_config"].is_object() {
         return project_config_lines(&state.ui.context["project_config"]);
     }
@@ -62,6 +75,10 @@ pub(super) fn continuity_context_lines(state: &TuiState) -> Vec<Line<'static>> {
     let summary = &value["context"];
     let preview_only = value["preview_only"] != false;
     if summary.is_object() {
+        lines.push(Line::raw(format!("Baize input estimate: {} / {} tokens; {} reserved for output. Native session usage is separate.",summary["estimated_tokens"],summary["input_budget_tokens"],summary["reserved_output_tokens"])));
+        if summary["compaction_id"].is_string() {
+            lines.push(Line::raw(format!("Reviewed summary {} covers {} originals; summary coverage is not original delivery.",summary["compaction_id"],summary["compacted_event_ids"].as_array().map_or(0,Vec::len))));
+        }
         if preview_only {
             lines.push(Line::raw(
                 "Snapshot only; sending rebuilds context from the current draft and workspace.",

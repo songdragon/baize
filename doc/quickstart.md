@@ -87,6 +87,8 @@ Restart an existing daemon after adapter/daemon changes: closing the TUI alone l
 
 ## TUI Keys
 
+For long conversations, F5 shows Baize's context estimate and input budget. Ctrl-K → Review long-session context compaction prepares a local, editable draft without model calls. Review full sources, retain unfinished requests and explicitly apply the resolved range; `/compact history` and `/compact revoke <id>` inspect or revoke it. CLI equivalents start with `baize context <session-id> plan`. See [long-session context](long-session-context.md) for commands, confirmation requirements and limits.
+
 | Key | Action |
 |---|---|
 | `Enter` | Send to the selected provider in the current Baize conversation |

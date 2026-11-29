@@ -25,6 +25,32 @@ fn pack(session: &TaskSession, events: &[BaizeEvent], budget: u32) -> ContextPac
 }
 
 #[test]
+fn budget_warning_uses_input_estimate_and_summary_exhaustion_stays_blocked() {
+    let mut session = session_with_native_ids(BTreeMap::new());
+    let events = vec![event(
+        "session.agent.started",
+        "codex",
+        serde_json::json!({"prompt":"x".repeat(12_000)}),
+    )];
+    let measured = pack(&session, &events, 100_000);
+    let budget =
+        measured.estimated_tokens + 512 + profile("codex", true, 100_000).reserved_output_tokens;
+    let close = pack(&session, &events, budget);
+    assert!(!close.blocked);
+    assert!(close.warnings.iter().any(|w| w.contains("80%")));
+    session
+        .continuity
+        .compactions
+        .push(baize_core::ContextCompaction {
+            id: baize_core::EventId::new(),
+            source_event_ids: vec![],
+            summary: "中".repeat(10_000),
+            active: true,
+        });
+    assert!(pack(&session, &[], budget).blocked);
+}
+
+#[test]
 fn missed_user_requests_are_not_limited_to_eight_messages_or_clipped() {
     let session = session_with_native_ids(BTreeMap::new());
     let events = (0..24)
@@ -101,6 +127,8 @@ fn unverified_legacy_or_replaced_native_ids_never_skip_history() {
     session.continuity.checkpoints.insert(
         "codex".into(),
         baize_core::ProviderCheckpoint {
+            compaction_id: None,
+            compacted_event_ids: vec![],
             native_session_id: "different".into(),
             through_event_id: events[0].id.clone(),
             pending_event_ids: vec![],
@@ -137,6 +165,8 @@ fn omitted_stream_item_is_reconstructed_before_receipt_filtering() {
     session.continuity.checkpoints.insert(
         "codex".into(),
         baize_core::ProviderCheckpoint {
+            compaction_id: None,
+            compacted_event_ids: vec![],
             native_session_id: "native".into(),
             through_event_id: events[2].id.clone(),
             pending_event_ids: vec![events[0].id.clone()],
@@ -276,6 +306,8 @@ fn same_provider_native_resume_avoids_duplicate_history() {
     session.continuity.checkpoints.insert(
         "codex".into(),
         baize_core::ProviderCheckpoint {
+            compaction_id: None,
+            compacted_event_ids: vec![],
             native_session_id: "native_1".into(),
             through_event_id: events[0].id.clone(),
             pending_event_ids: vec![],
@@ -325,6 +357,8 @@ fn provider_switch_includes_cross_provider_delta() {
     session.continuity.checkpoints.insert(
         "codex".into(),
         baize_core::ProviderCheckpoint {
+            compaction_id: None,
+            compacted_event_ids: vec![],
             native_session_id: "native_1".into(),
             through_event_id: events[0].id.clone(),
             pending_event_ids: vec![],

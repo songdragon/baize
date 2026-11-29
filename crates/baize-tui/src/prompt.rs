@@ -22,6 +22,9 @@ pub(super) fn run_prompt_submission(
 ) -> Result<()> {
     let runtime = match get_json("/runtime/status").and_then(|runtime| {
         require_continuity_runtime(&runtime)?;
+        if submission.prompt.split_whitespace().next() == Some("/compact") {
+            require_compaction_runtime(&runtime)?;
+        }
         Ok(runtime)
     }) {
         Ok(runtime) => runtime,

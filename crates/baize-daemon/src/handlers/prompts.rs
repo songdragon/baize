@@ -38,14 +38,21 @@ pub async fn prompt_session(
         if !request.image_paths.is_empty() {
             return reject_prompt("Local continuity commands do not accept image attachments");
         }
-        return match command.and_then(|command| {
-            crate::continuity::apply_command(&state, &session_id, command, &request.prompt)
-        }) {
-            Ok(response) => ok_json(response),
-            Err(error) => (
+        return match tokio::task::spawn_blocking(move || {
+            command.and_then(|command| {
+                crate::continuity::apply_command(&state, &session_id, command, &request.prompt)
+            })
+        })
+        .await
+        {
+            Ok(Ok(response)) => ok_json(response),
+            Ok(Err(error)) => (
                 StatusCode::BAD_REQUEST,
                 Json(serde_json::json!({"error":error.to_string(),"not_submitted":true})),
             ),
+            Err(_) => not_submitted(internal_error(
+                "Local command worker failed; inspect history before retrying".into(),
+            )),
         };
     }
     if request.prompt.trim().is_empty() {
@@ -358,6 +365,11 @@ pub async fn prompt_session(
                             pending_event_ids: prepared_context.result.omitted_event_ids.clone(),
                             requirement_revision: session.continuity.revision,
                             execution_identity,
+                            compaction_id: prepared_context.result.compaction_id.clone(),
+                            compacted_event_ids: prepared_context
+                                .result
+                                .compacted_event_ids
+                                .clone(),
                         },
                     );
                 }
