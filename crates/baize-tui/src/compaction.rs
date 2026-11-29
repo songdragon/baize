@@ -59,25 +59,27 @@ pub(super) fn compaction_lines(value: &Value) -> Vec<Line<'static>> {
         lines.push(Line::raw(
             "Keep unfinished requests: /compact plan <keep-source-id ...>",
         ));
-        lines.push(Line::raw(format!(
-            "Only after review, confirming all covered requests resolved: /compact apply {} {}",
-            plan["plan_id"].as_str().unwrap_or("?"),
-            plan["keep_event_ids"]
-                .as_array()
-                .map(|ids| ids
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(" "))
-                .unwrap_or_default()
-        )));
-        lines.push(Line::raw("Edit in composer: /compact apply-edited <plan-id> [keep-source-id ...], then Alt-Enter and the reviewed summary."));
-        lines.push(Line::raw("Or CLI: baize context <session-id> apply <plan-id> --summary-file <file> --confirm-resolved --confirm-summary (repeat --keep IDs)"));
+        if plan["status"] == "ready" {
+            lines.push(Line::raw(format!(
+                "Only after review, confirming all covered requests resolved: /compact apply {} {}",
+                plan["plan_id"].as_str().unwrap_or("?"),
+                plan["keep_event_ids"]
+                    .as_array()
+                    .map(|ids| ids
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" "))
+                    .unwrap_or_default()
+            )));
+            lines.push(Line::raw("Edit in composer: /compact apply-edited <plan-id> [keep-source-id ...], then Alt-Enter and the reviewed summary."));
+            lines.push(Line::raw("Or CLI: baize context <session-id> apply <plan-id> --summary-file <file> --confirm-resolved --confirm-summary (repeat --keep IDs)"));
+        }
     }
     if let Some(text) = value["text"].as_str() {
         lines.push(Line::raw(format!(
             "Original {} (sensitive lines redacted)",
-            value["source"]["event_id"]
+            value["source"]["event_id"].as_str().unwrap_or("?")
         )));
         lines.extend(text.lines().map(|s| Line::raw(s.to_string())));
     }
@@ -85,7 +87,7 @@ pub(super) fn compaction_lines(value: &Value) -> Vec<Line<'static>> {
         for entry in entries {
             lines.push(Line::raw(format!(
                 "{} · active={} · {} sources",
-                entry["id"],
+                entry["id"].as_str().unwrap_or("?"),
                 entry["active"],
                 entry["source_event_ids"].as_array().map_or(0, Vec::len)
             )));
@@ -178,5 +180,40 @@ mod tests {
         );
         assert_eq!(state.ui.context["keep"], true);
         assert_eq!(state.input, "keep draft");
+    }
+
+    #[test]
+    fn history_and_source_render_identifiers_that_can_be_used_in_local_commands() {
+        let value = json!({
+            "compactions":[{"id":"evt_reviewed","active":true,"source_event_ids":["evt_original"],"summary":"Reviewed history"}],
+            "source":{"event_id":"evt_original"},"text":"Original request"
+        });
+        let mut terminal = Terminal::new(TestBackend::new(110, 20)).unwrap();
+        terminal
+            .draw(|frame| {
+                frame.render_widget(Paragraph::new(compaction_lines(&value)), frame.area());
+            })
+            .unwrap();
+        let text = format!("{:?}", terminal.backend().buffer());
+        assert!(text.contains("evt_reviewed · active=true"));
+        assert!(text.contains("Original evt_original (sensitive lines redacted)"));
+    }
+
+    #[test]
+    fn blocked_or_empty_plans_explain_the_state_without_offering_apply_commands() {
+        for status in ["blocked", "empty"] {
+            let value = json!({"plan":{"status":status,"plan_id":"unusable-plan","warning":"Review execution and history first"}});
+            let mut terminal = Terminal::new(TestBackend::new(110, 30)).unwrap();
+            terminal
+                .draw(|frame| {
+                    frame.render_widget(Paragraph::new(compaction_lines(&value)), frame.area());
+                })
+                .unwrap();
+            let text = format!("{:?}", terminal.backend().buffer());
+            assert!(text.contains(status));
+            assert!(text.contains("Review execution and history first"));
+            assert!(!text.contains("/compact apply"));
+            assert!(!text.contains("--confirm-resolved"));
+        }
     }
 }

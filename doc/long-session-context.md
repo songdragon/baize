@@ -51,7 +51,7 @@ baize context task_<id> revoke evt_<active-compaction-id>
 - 每轮仍重新读取 workspace；摘要是历史背景，当前要求、近期原文和当前文件事实优先。旧测试结果不能当作当前验证。
 - context 与成功原生回执分别记录 `compaction_id` / `compacted_event_ids`。这些代表摘要覆盖，不能声称对应原文已交付；预览、应用摘要和失败不推进成功回执。
 - 新版本将以前压缩的请求改为保留时，会把原文重新加入 pending，即使它早于该 provider 的原有回执位置。
-- 撤回只停用摘要并要求下次重建完整上下文，不撤销文件修改、不重放请求，也不能删除原生 agent 已见过的内容。原文再次超预算时重新阻止执行。
+- 撤回只停用摘要并要求下次重建完整上下文，不撤销文件修改、不重放请求，也不能删除原生 agent 已见过的内容。持久化撤销事件使此前回执的历史覆盖失效，保留原有成功回执和执行入口身份；新成功回执确认后才恢复增量。入口变化仍要求显式 `/reset-provider`，撤回不能解除该保护。原文再次超预算时重新阻止执行。
 - 摘要不依赖源 Agent 在线。系统不隐式调用模型生成候选；用户可以从已有对话自行整理正文，或另外明确请求可用 Agent 协助，再审阅应用。
 
 ## API 与验证
@@ -74,3 +74,5 @@ python3 scripts/compaction_acceptance.py --allow-real-providers \
 三轮最终回答均正确返回共享规则前缀、归档研究口令、有效要求、近期纠正和未完成请求标记，未恢复已撤销要求。第三轮在验收 daemon 重启后恢复第一轮 Codex native ID，并实际读取外部更新后的 SENTINEL.txt；两个 provider 的成功回执均分别记录摘要覆盖。原文查询和撤回后的预算保护通过，全局 provider 配置文件摘要前后一致。
 
 最终自动化为 526 项 workspace、535 项 all-targets、7 项 Python 测试通过，fmt、clippy `-D warnings` 和 release 构建通过；新增 15 项 workspace 回归、1 项验收 daemon 参数测试和 3 项 Python fixture 测试。补测先复现了“将旧摘要中的请求改为保留时被旧回执跳过”，修复后验证原文重新进入 pending。另覆盖并发应用只提交一个版本、原生引用替换、存储回滚等。运行后的两项 Rust 改动仅是额外 HTTP 回归，未修改已验收的运行代码。完整摘要见[验收记录](acceptance/compaction-20261129.json)，原始证据保留在 `target/audit/compaction/real-20261129-01/`，命令日志为 `/tmp/baize-long-{tests,all-targets,fmt,clippy,python,release,real}.log`。
+
+2026-11-29 对 PR #18 的后续 review 通过原生 computer use 完整读取 Antigravity 与 ZCode 的最终报告，并展开 ZCode 行内评论。复核修复撤回摘要绕过执行入口保护的问题；另修复 TUI 版本 ID 引号、空/阻塞计划误展示 apply 命令，以及验收脚本漏检暂存、提交或删除文件的假阳性。新增 5 项 Rust、2 项 Python 回归；逐条意见及复核理由见[review 记录](acceptance/compaction-review-20261129.json)。本轮自动化不调用真实 provider，未重跑上述三轮原生接续，原生记录仍仅对应原运行提交。第三轮标记检查验证 Baize/native 组合上下文下的回答，不能独立证明内容只来自原生私有记忆。

@@ -59,6 +59,12 @@ def final_reply(response):
     return candidates[0]
 
 
+def workspace_changes_expected(workspace, baseline_head):
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=workspace, text=True).strip()
+    status = subprocess.check_output(["git", "status", "--porcelain=v1", "--untracked-files=all", "-z"], cwd=workspace)
+    return head == baseline_head and status == b" M SENTINEL.txt\0"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--allow-real-providers", action="store_true")
@@ -78,6 +84,7 @@ def main():
     (workspace / "SENTINEL.txt").write_text("WORKSPACE-A-" + marker + "\n")
     subprocess.run(["git", "add", "AGENTS.md", "SENTINEL.txt"], cwd=workspace, check=True)
     subprocess.run(["git", "-c", "user.name=Baize acceptance", "-c", "user.email=baize@example.invalid", "commit", "-qm", "isolated compaction fixture"], cwd=workspace, check=True)
+    fixture_head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=workspace, text=True).strip()
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -185,8 +192,7 @@ def main():
         check("confirmed_summary_receipts_for_both_providers", all(history["checkpoints"][provider]["compaction_id"] == compact and len(history["checkpoints"][provider]["compacted_event_ids"]) > 100 for provider in ["codex", "antigravity"]))
         source = api("POST", path, {"action": "source", "event_id": keep})[1]
         check("original_sources_survive", "PENDING-" + marker in source["text"])
-        changed = subprocess.check_output(["git", "diff", "--name-only"], cwd=workspace, text=True).splitlines()
-        check("agents_did_not_modify_workspace", changed == ["SENTINEL.txt"] and not subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard"], cwd=workspace))
+        check("agents_did_not_modify_workspace", workspace_changes_expected(workspace, fixture_head))
         assert api("POST", path, {"action": "revoke", "compaction_id": compact})[0] == 200
         check("revoke_restores_original_budget_protection", api("POST", preview_path, {"provider_id": "codex", "prompt": "continue"})[1]["context"]["blocked"])
         check("global_provider_configuration_unchanged", original_hashes == config_hashes())

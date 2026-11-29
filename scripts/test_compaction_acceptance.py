@@ -5,10 +5,42 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from compaction_acceptance import final_reply, seed_history
+from compaction_acceptance import final_reply, seed_history, workspace_changes_expected
 
 
 class CompactionFixtureTests(unittest.TestCase):
+    def test_workspace_check_accepts_only_the_expected_sentinel_update(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace, baseline = self.workspace_fixture(directory)
+            self.assertTrue(workspace_changes_expected(workspace, baseline))
+
+    def test_workspace_check_rejects_staged_untracked_committed_and_missing_changes(self):
+        for change in ["staged", "untracked", "committed", "missing_sentinel"]:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:
+                workspace, baseline = self.workspace_fixture(directory)
+                if change == "missing_sentinel":
+                    (workspace / "SENTINEL.txt").unlink()
+                elif change == "untracked":
+                    (workspace / "unexpected.txt").write_text("unexpected\n")
+                else:
+                    (workspace / "tracked.txt").write_text("unexpected\n")
+                    subprocess.run(["git", "add", "tracked.txt"], cwd=workspace, check=True, capture_output=True, timeout=5)
+                    if change == "committed":
+                        subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "user.name=Baize test", "-c", "user.email=baize@example.invalid", "commit", "-qm", "unexpected commit"], cwd=workspace, check=True, capture_output=True, timeout=5)
+                self.assertFalse(workspace_changes_expected(workspace, baseline))
+
+    @staticmethod
+    def workspace_fixture(directory):
+        workspace = Path(directory)
+        subprocess.run(["git", "init", "-q"], cwd=workspace, check=True, capture_output=True, timeout=5)
+        (workspace / "SENTINEL.txt").write_text("original\n")
+        (workspace / "tracked.txt").write_text("original\n")
+        subprocess.run(["git", "add", "."], cwd=workspace, check=True, capture_output=True, timeout=5)
+        subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "user.name=Baize test", "-c", "user.email=baize@example.invalid", "commit", "-qm", "fixture"], cwd=workspace, check=True, capture_output=True, timeout=5)
+        baseline = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=workspace, text=True, timeout=5).strip()
+        (workspace / "SENTINEL.txt").write_text("expected update\n")
+        return workspace, baseline
+
     def test_model_calls_require_explicit_gate(self):
         with tempfile.TemporaryDirectory() as directory:
             output=Path(directory)/"absent"

@@ -2,6 +2,125 @@ use super::*;
 use crate::helpers::with_store;
 
 #[tokio::test]
+async fn revocation_keeps_execution_entry_change_protection_and_never_dispatches() {
+    let (mut state, _, _data, _project, executor, id, _) = setup().await;
+    state
+        .config
+        .context
+        .provider_token_budgets
+        .insert("codex".into(), 1_000_000);
+    let app = router(state.clone());
+    let path = format!("/sessions/{id}/compaction");
+    let plan = api(&app, Method::GET, &path, json!(null)).await.1;
+    let applied = api(&app, Method::POST, &path, json!({"action":"apply","plan_id":plan["plan"]["plan_id"],"summary":"Reviewed resolved archive","confirm_resolved":true,"confirm_summary":true})).await;
+    assert_eq!(applied.0, StatusCode::OK);
+    assert_eq!(
+        prompt(&app, &id, "codex", "first").await["turn_status"],
+        "completed"
+    );
+    let receipt = with_store(&state, |store| {
+        let mut session = store.get_task_session(&TaskSessionId(id.clone()))?.unwrap();
+        session
+            .continuity
+            .checkpoints
+            .get_mut("codex")
+            .unwrap()
+            .execution_identity = "previous execution entry".into();
+        let receipt = session.continuity.checkpoints["codex"].clone();
+        store.upsert_task_session(&session)?;
+        Ok(receipt)
+    })
+    .unwrap();
+    let preview_path = format!("/sessions/{id}/context-preview");
+    assert_eq!(
+        api(&app, Method::GET, &preview_path, json!(null)).await.1["context"]["blocked"],
+        true
+    );
+    let revoked = api(
+        &app,
+        Method::POST,
+        &path,
+        json!({"action":"revoke","compaction_id":applied.1["result"]["compaction"]["id"]}),
+    )
+    .await;
+    assert_eq!(revoked.0, StatusCode::OK);
+    let preview = api(&app, Method::GET, &preview_path, json!(null)).await.1;
+    assert_eq!(
+        preview["context"]["blocked"], true,
+        "revocation must not authorize resuming an old native ID through a changed entry"
+    );
+    assert!(preview["context"]["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|w| w.as_str().unwrap().contains("Execution entry changed")));
+    assert_eq!(
+        revoked.1["continuity"]["checkpoints"]["codex"],
+        json!(receipt)
+    );
+    let rejected = api(
+        &app,
+        Method::POST,
+        &format!("/sessions/{id}/prompt"),
+        json!({"provider_id":"codex","prompt":"must remain blocked"}),
+    )
+    .await;
+    assert_eq!(rejected.0, StatusCode::CONFLICT);
+    assert_eq!(rejected.1["not_submitted"], true);
+    assert_eq!(executor.requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn revocation_replays_originals_after_restart_until_a_new_native_receipt() {
+    let (mut state, _, data, _project, executor, id, ids) = setup().await;
+    state
+        .config
+        .context
+        .provider_token_budgets
+        .insert("codex".into(), 1_000_000);
+    let app = router(state.clone());
+    let path = format!("/sessions/{id}/compaction");
+    let plan = api(&app, Method::GET, &path, json!(null)).await.1;
+    let applied = api(&app, Method::POST, &path, json!({"action":"apply","plan_id":plan["plan"]["plan_id"],"summary":"Reviewed resolved archive","confirm_resolved":true,"confirm_summary":true})).await;
+    assert_eq!(applied.0, StatusCode::OK);
+    let first = prompt(&app, &id, "codex", "first").await;
+    let receipt = first["continuity"]["checkpoints"]["codex"].clone();
+    let revoked = api(
+        &app,
+        Method::POST,
+        &path,
+        json!({"action":"revoke","compaction_id":applied.1["result"]["compaction"]["id"]}),
+    )
+    .await;
+    assert_eq!(revoked.0, StatusCode::OK);
+    assert_eq!(revoked.1["continuity"]["checkpoints"]["codex"], receipt);
+    let app = router(AppState::with_executor(
+        state.config.clone(),
+        EventStore::open(data.path().join("baize.db")).unwrap(),
+        executor,
+    ));
+    let preview_path = format!("/sessions/{id}/context-preview");
+    let preview = api(&app, Method::GET, &preview_path, json!(null)).await.1;
+    assert_eq!(preview["context"]["strategy"], "FullContextPack");
+    assert_eq!(preview["context"]["blocked"], false);
+    assert!(preview["context"]["compaction_id"].is_null());
+    assert!(preview["context"]["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["event_id"] == json!(ids[0]) && s["included"] == true));
+    let next = prompt(&app, &id, "codex", "confirm originals").await;
+    assert_eq!(next["turn_status"], "completed");
+    assert_eq!(next["native_session_id"], first["native_session_id"]);
+    assert_eq!(next["context"]["strategy"], "FullContextPack");
+    assert!(next["continuity"]["checkpoints"]["codex"]["compaction_id"].is_null());
+    assert_eq!(
+        api(&app, Method::GET, &preview_path, json!(null)).await.1["context"]["strategy"],
+        "CrossProviderDelta"
+    );
+}
+
+#[tokio::test]
 async fn concurrent_apply_commits_one_version_and_stale_peer_conflicts() {
     let (_state, app, _data, _project, _executor, id, _) = setup().await;
     let path = format!("/sessions/{id}/compaction");

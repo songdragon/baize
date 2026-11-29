@@ -142,12 +142,18 @@ pub fn build_context_pack_with_estimator(
         .filter(|receipt| {
             Some(&receipt.native_session_id) == native_id && receipt.execution_identity == identity
         });
-    let anchor = checkpoint.and_then(|receipt| {
-        input
-            .events
-            .iter()
-            .position(|event| event.id == receipt.through_event_id)
-    });
+    let last_revocation = input
+        .events
+        .iter()
+        .rposition(|event| event.event_type == "session.context.compaction.revoked");
+    let anchor = checkpoint
+        .and_then(|receipt| {
+            input
+                .events
+                .iter()
+                .position(|event| event.id == receipt.through_event_id)
+        })
+        .filter(|index| last_revocation.is_none_or(|revocation| *index > revocation));
     let strategy =
         if input.profile.supports_native_resume && native_id.is_some() && anchor.is_some() {
             ContextPackStrategy::CrossProviderDelta

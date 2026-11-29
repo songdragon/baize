@@ -158,6 +158,7 @@ pub(crate) fn execute(state: &AppState, id: &TaskSessionId, request: Request) ->
     .map_err(StorageFailure)?;
     let baseline = serde_json::to_vec(&session)?;
     crate::continuity::import_requirements(state, &mut session).map_err(StorageFailure)?;
+    let revoking = matches!(&request, Request::Revoke { .. });
     let value = match request {
         Request::Plan { keep_event_ids } => {
             return Ok(read_response(
@@ -252,13 +253,20 @@ pub(crate) fn execute(state: &AppState, id: &TaskSessionId, request: Request) ->
                 .find(|c| c.id == compaction_id && c.active)
                 .context("active compaction not found")?;
             compact.active = false;
-            // Existing native memory cannot be erased. Force checked full context on next send.
-            session.continuity.checkpoints.clear();
-            json!({"message":"Compaction revoked for future context. Original history is required again; existing native memory was not erased. No prompt replayed."})
+            // Preserve confirmed receipts and execution identities. The revocation
+            // event invalidates their history anchors until a later native success.
+            json!({"revoked_compaction_id":compaction_id,"message":"Compaction revoked for future context. Original history is required again; existing native memory was not erased. No prompt replayed."})
         }
     };
     session.updated_at = chrono::Utc::now();
-    let mut event = BaizeEvent::new("session.context.compacted", json!({"result":value}));
+    let mut event = BaizeEvent::new(
+        if revoking {
+            "session.context.compaction.revoked"
+        } else {
+            "session.context.compacted"
+        },
+        json!({"result":value}),
+    );
     event.session_id = Some(id.clone());
     event.workspace_id = Some(session.workspace_id.clone());
     let saved = with_store(state, |store| {
