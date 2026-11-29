@@ -1,0 +1,76 @@
+{
+  "passed": true,
+  "provider_prompts_submitted": 3,
+  "checks": {
+    "reviewed_plan_applies_exact_mapping": true,
+    "native_codex_config_and_skill_discovery": true,
+    "codex-1_shared_rule_observed": true,
+    "codex-1_shared_skill_observed": true,
+    "codex-1_actual_mcp_nonce_observed": true,
+    "codex-1_native_mcp_event_recorded": true,
+    "antigravity-2_shared_rule_observed": true,
+    "antigravity-2_shared_skill_observed": true,
+    "antigravity-2_actual_mcp_nonce_observed": true,
+    "antigravity-2_native_mcp_event_recorded": true,
+    "codex-3_shared_rule_observed": true,
+    "codex-3_shared_skill_observed": true,
+    "codex-3_actual_mcp_nonce_observed": true,
+    "codex-3_native_mcp_event_recorded": true,
+    "returning_codex_resumes_original_native_id": true,
+    "workspace_and_canonical_sources_unchanged": true,
+    "backup_discoverable_after_roundtrip": true,
+    "checked_restore_removes_only_generated_codex_config": true,
+    "global_provider_configuration_unchanged": true
+  },
+  "fixture": "isolated worktree of an already trusted repository",
+  "execution_policy": "allow_project",
+  "global_configuration_modified": false,
+  "daemon_sha256": "355eca8efd6f0c322c2effd480a1030e267407a599c5a06ddffba184fc20017f",
+  "provider_versions": {
+    "codex": "codex-cli 0.171.0",
+    "antigravity": "1.5.17"
+  },
+  "date": "2026-11-29",
+  "issue": 15,
+  "pull_request": 16,
+  "platform": "macOS arm64",
+  "runtime_source_commit": "002f96cd522c75833acb54a9628012dab478f216",
+  "base_commit": "f586c3b3951394e73efb4ff3ff4799480372ca96",
+  "independent_final_reply_checks": {
+    "1_final_reply_starts_with_shared_rule": true,
+    "2_final_reply_starts_with_shared_rule": true,
+    "3_final_reply_starts_with_shared_rule": true
+  },
+  "native_skill_read_paths": {
+    "codex-1": ".agents/skills/baize-shared-probe/SKILL.md",
+    "antigravity-2": ".agents/skills/baize-shared-probe/SKILL.md"
+  },
+  "native_session_ids": {
+    "codex-1": "01a22770-6419-77f1-a103-b3564585f110",
+    "antigravity-2": "69d677be-3ed5-4c81-aa76-9bb51a53be7d",
+    "codex-3": "01a22770-6419-77f1-a103-b3564585f110"
+  },
+  "audited_mcp_calls": 3,
+  "distinct_mcp_nonces": 3,
+  "automation": {
+    "workspace_tests_passed": 511,
+    "all_targets_tests_passed": 519,
+    "python_tests_passed": 4,
+    "fmt_check": "passed",
+    "clippy_warnings_denied": "passed",
+    "release_cli_build": "passed",
+    "release_acceptance_daemon_build": "passed"
+  },
+  "evidence_directory": "target/audit/shared-config/real-20261129-01",
+  "raw_result_sha256": "2f5a51461a76ef694324f35041105665cae3cafec4d3d574a0e615a2e2debbe5",
+  "runner_sha256": "ea5c5401a9aa7b9a91c71e4a52d68b4d5fa6c9dd65f31e85a9b0a80f08d41268",
+  "cli_sha256": "1f2e8c381a138941d1e67a08fba1001c53a13754922e6c258252d7a1413997e8",
+  "source_note": "Runtime sources match 002f96c. Follow-up changes containing this record update evidence and documentation only.",
+  "production_daemon_restarted": false,
+  "limitations": [
+    "Actual MCP roundtrip used a local stdio fixture; remote HTTP transport and provider-specific authentication were not exercised.",
+    "Project-root inventory and native trust/managed configuration boundaries still apply.",
+    "TUI PTY was not rerun in this acceptance; its 2026-11-26 record remains historical.",
+    "Configuration mutations retain the global storage mutex to remain atomic with provider turn start."
+  ]
+}
