@@ -40,4 +40,4 @@
 
 首轮发布版 fixture 放在 Baize 仓库内但未初始化独立 Git 根，因此按产品现有规则选择了 Baize 根，停在只读计划断言；没有应用配置。补独立 Git 根后通过，原始失败记录保留在 `target/audit/shared-config/review-20261129/`，通过记录在 `target/audit/shared-config/review-20261129-03/`。并行运行 workspace/all-targets 时，已有 `handle_paste_attaches_image_paths` 测试出现临时文件 NotFound；该测试按毫秒命名，存在跨进程竞争。停止并行后完整串行 all-targets 重跑通过，未改动无关 TUI 实现，失败日志保留为 `/tmp/baize-shared-review-all-targets-concurrent-failed.log`。命令日志为 `/tmp/baize-shared-review-{workspace,all-targets,fmt,clippy,python,release}.log`。
 
-本轮未重跑真实 Codex → Antigravity → Codex，也未重复 TUI PTY 验收；原有 2026-11-26 的 3 轮/19 项原生结果及 10 项 PTY 仍作为历史证据保留，不标为本轮修复后结果。生产 daemon 未重启。当前自动化与发布版摘要见[本轮记录](acceptance/shared-project-config-review-20261129.json)。
+审阅修复阶段未重跑真实 Codex → Antigravity → Codex，也未重复 TUI PTY；该阶段的自动化与发布版摘要见[审阅阶段记录](acceptance/shared-project-config-review-20261129.json)。随后按用户要求，基于修复提交 `002f96c` 完成新的 3 轮/19 项原生验收，独立检查三个最终回复前缀、两入口读取同份 skill 的事件、3 枚实际 MCP nonce 和返回 Codex 的原 native ID，全部通过；511 项 workspace、519 项 all-targets、4 项 Python、fmt、clippy 和 release 也重新通过。新结果见[原生验收记录](acceptance/shared-project-config-20261129.json)，不再仅引用 2026-11-26 的原生结果。10 项 TUI PTY 仍是历史证据，生产 daemon 未重启。

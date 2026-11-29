@@ -106,7 +106,11 @@ python3 scripts/shared_config_acceptance.py --allow-real-providers \
 
 2026-11-26 自动化为 497 项 workspace、505 项 all-targets、4 项 Python 测试通过，fmt、clippy `-D warnings`、release 构建通过。当时 CLI 的 10 项 PTY 交互回归通过且没有提交模型请求。原生 daemon 对应实现提交 `ba57aa8`，当时后续 Rust 改动仅补 TUI 兼容保护。历史摘要见 [验收记录](acceptance/shared-project-config-20261126.json)，原始记录保存在本地忽略的 target/audit。
 
-2026-11-29 原生应用审阅后补了目录切换保护、凭据保留、cwd/TOML 兼容、CLI 路径及 HTTP 执行与错误处理；新增 14 项回归，511 项 workspace、519 项 all-targets、4 项 Python 和发布版 13 项隔离检查通过。两份完整 comments 的复核、未采纳候选与慢文件系统写入边界见[审阅记录](shared-config-review-followup.md)。本轮没有重跑原生模型往返，也没有重启生产 daemon。
+2026-11-29 原生应用审阅后补了目录切换保护、凭据保留、cwd/TOML 兼容、CLI 路径及 HTTP 执行与错误处理；新增 14 项回归，511 项 workspace、519 项 all-targets、4 项 Python 和发布版 13 项隔离检查通过。两份完整 comments 的复核、未采纳候选与慢文件系统写入边界见[审阅记录](shared-config-review-followup.md)。
+
+随后基于修复提交 `002f96cd522c75833acb54a9628012dab478f216` 重跑真实 Codex → Antigravity → Codex：3 轮、19 项检查全部通过，三个最终回答的共享规则前缀也分别复核通过。Codex 0.171.0 与 Antigravity 1.5.17 均有读取同一路径 `.agents/skills/baize-shared-probe/SKILL.md` 的原生事件；每轮实际调用一次本地 stdio MCP，三枚 nonce 各不相同且匹配最终回答。返回 Codex 恢复第一轮 native ID。原生 config/read、skills/list 预检确认项目配置和 skill 发现；模型回合期间工作区及 canonical 源不变，最后受检查恢复只移除生成的 Codex 配置，全局 provider 配置摘要前后一致。
+
+本次重新运行的 511 项 workspace、519 项 all-targets、4 项 Python、fmt、clippy `-D warnings` 与 release 构建也全部通过。完整摘要见[2026-11-29 原生验收](acceptance/shared-project-config-20261129.json)，原始证据为 `target/audit/shared-config/real-20261129-01/`。本次没有重启生产 daemon，未重跑 TUI PTY；远程 HTTP MCP 与 provider 专属认证仍未做真实往返验证。
 
 ## 依据
 
