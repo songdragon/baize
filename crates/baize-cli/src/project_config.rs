@@ -31,17 +31,27 @@ fn body(command: ProjectConfigCommand) -> Value {
 }
 
 pub(super) fn output(path: &str, command: ProjectConfigCommand) -> Result<String> {
+    let workspace = workspace_request(path, &std::env::current_dir()?)?;
     let config = baize_config::load_or_default()?;
     let client = DaemonClient {
         host: config.daemon.host,
         port: config.daemon.port,
     };
     require_runtime(&client.get_json("/runtime/status")?)?;
-    let value = client.post_json("/workspaces", json!({"path":path}))?;
+    let value = client.post_json("/workspaces", workspace)?;
     let id = value["workspace"]["id"]
         .as_str()
         .context("Missing workspace ID")?;
     format_output(&client.post_json(&format!("/workspaces/{id}/project-config"), body(command))?)
+}
+
+fn workspace_request(path: &str, caller_directory: &std::path::Path) -> Result<Value> {
+    let path = caller_directory
+        .join(path)
+        .canonicalize()
+        .context("Project directory unavailable")?;
+    anyhow::ensure!(path.is_dir(), "Project path must be a directory");
+    Ok(json!({"path":path}))
 }
 
 fn require_runtime(value: &Value) -> Result<()> {
@@ -63,6 +73,27 @@ fn format_output(value: &Value) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspace_path_is_resolved_at_the_client_before_contacting_the_daemon() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let expected = project.canonicalize().unwrap();
+        for (path, cwd) in [
+            ("project".to_string(), root.path()),
+            (".".to_string(), project.as_path()),
+            (expected.to_string_lossy().into_owned(), root.path()),
+        ] {
+            assert_eq!(
+                workspace_request(&path, cwd).unwrap(),
+                json!({"path":expected})
+            );
+        }
+        assert!(workspace_request("missing", root.path()).is_err());
+        std::fs::write(root.path().join("file"), "test").unwrap();
+        assert!(workspace_request("file", root.path()).is_err());
+    }
 
     #[test]
     fn cli_routes_plan_apply_and_restore_without_running_them() {

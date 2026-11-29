@@ -246,6 +246,149 @@ fn matching_connections_keep_native_authentication_and_default_fields_untouched(
 }
 
 #[test]
+fn explicit_native_root_cwd_matches_shared_default_and_dot_without_replacing_auth() {
+    let root = fixture();
+    let project = root.path().canonicalize().unwrap();
+    fs::create_dir(project.join(".codex")).unwrap();
+    let native = format!(
+        "[mcp_servers.fixture]\ncommand='python3'\nargs=['mcp.py']\ncwd={}\nenv_vars=['NATIVE_ONLY_TOKEN']\n",
+        toml::Value::String(project.to_string_lossy().into_owned())
+    );
+    fs::write(project.join(TARGET), &native).unwrap();
+    for cwd in [None, Some(".")] {
+        let mut source = json!({"mcpServers":{"fixture":{"command":"python3","args":["mcp.py"]}}});
+        if let Some(cwd) = cwd {
+            source["mcpServers"]["fixture"]["cwd"] = cwd.into();
+        }
+        fs::write(project.join(SOURCE), source.to_string()).unwrap();
+        assert_eq!(plan(&project, &[]).unwrap().status, "in_sync");
+        assert_eq!(fs::read_to_string(project.join(TARGET)).unwrap(), native);
+    }
+    fs::create_dir(project.join("different")).unwrap();
+    fs::write(
+        project.join(SOURCE),
+        json!({"mcpServers":{"fixture":{"command":"python3","args":["mcp.py"],"cwd":"different"}}})
+            .to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        plan(&project, &["fixture".into()]).unwrap().status,
+        "blocked"
+    );
+}
+
+#[test]
+fn absent_shared_credentials_preserve_native_values_and_block_connection_replacement() {
+    for (source,native,connection) in [
+        (json!({"command":"python3","args":["mcp.py"]}),"command='python3'\nargs=['mcp.py']\nenv={ TOKEN='native-private-value' }\n",("command","other-command")),
+        (json!({"url":"https://example.invalid/mcp"}),"url='https://example.invalid/mcp'\nhttp_headers={ Authorization='Bearer native-private-value' }\n",("url","https://example.invalid/other")),
+    ] {
+        let root=fixture();let backups=tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join(".codex")).unwrap();
+        let original=format!("[mcp_servers.fixture]\n{native}");
+        fs::write(root.path().join(TARGET),&original).unwrap();
+        fs::write(root.path().join(SOURCE),json!({"mcpServers":{"fixture":source}}).to_string()).unwrap();
+        let replace=vec!["fixture".into()];let preview=plan(root.path(),&replace).unwrap();
+        if preview.status=="ready" {apply(root.path(),&preview.plan_id,&replace,backups.path()).unwrap();}
+        assert_eq!(fs::read_to_string(root.path().join(TARGET)).unwrap(),original);
+        assert_eq!(preview.status,"in_sync");
+        assert!(!serde_json::to_string(&preview).unwrap().contains("native-private-value"));
+        let mut source=source;source[connection.0]=connection.1.into();
+        fs::write(root.path().join(SOURCE),json!({"mcpServers":{"fixture":source}}).to_string()).unwrap();
+        assert_eq!(plan(root.path(),&replace).unwrap().status,"blocked");
+    }
+}
+
+#[test]
+fn policy_updates_keep_omitted_native_credentials_and_explicit_replacement_remains_reviewed() {
+    let root = fixture();
+    let backups = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join(".codex")).unwrap();
+    fs::write(root.path().join(TARGET),"[mcp_servers.fixture]\ncommand='python3'\nargs=['mcp.py']\nenv={ TOKEN='keep-native' }\ndisabled_tools=['erase']\n").unwrap();
+    fs::write(root.path().join(SOURCE),json!({"mcpServers":{"fixture":{"command":"python3","args":["mcp.py"],"disabled":true,"enabledTools":["read","erase"]}}}).to_string()).unwrap();
+    assert_eq!(plan(root.path(), &[]).unwrap().status, "blocked");
+    let replace = vec!["fixture".into()];
+    let preview = plan(root.path(), &replace).unwrap();
+    apply(root.path(), &preview.plan_id, &replace, backups.path()).unwrap();
+    let parsed = fs::read_to_string(root.path().join(TARGET))
+        .unwrap()
+        .parse::<toml::Value>()
+        .unwrap();
+    assert_eq!(
+        parsed["mcp_servers"]["fixture"]["env"]["TOKEN"].as_str(),
+        Some("keep-native")
+    );
+    assert_eq!(
+        parsed["mcp_servers"]["fixture"]["disabled_tools"][0].as_str(),
+        Some("erase")
+    );
+    assert_eq!(plan(root.path(), &[]).unwrap().status, "in_sync");
+    // Explicit empty credentials still require a newly reviewed replacement.
+    fs::write(
+        root.path().join(SOURCE),
+        json!({"mcpServers":{"fixture":{"command":"other","env":{}}}}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(plan(root.path(), &[]).unwrap().status, "blocked");
+    let preview = plan(root.path(), &replace).unwrap();
+    apply(root.path(), &preview.plan_id, &replace, backups.path()).unwrap();
+    let parsed = fs::read_to_string(root.path().join(TARGET))
+        .unwrap()
+        .parse::<toml::Value>()
+        .unwrap();
+    assert!(parsed["mcp_servers"]["fixture"]["env"]
+        .as_table()
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn valid_inline_and_dotted_native_tables_keep_conflict_checks_and_unrelated_settings() {
+    for native in [
+        "mcp_servers={fixture={command='other'},native={command='native'}}\n",
+        "mcp_servers.fixture.command='other'\nmcp_servers.native.command='native'\n",
+    ] {
+        let root = fixture();
+        let backups = tempfile::tempdir().unwrap();
+        fs::create_dir(root.path().join(".codex")).unwrap();
+        let original = format!("# unchanged comment\nmodel='unchanged'\n{native}");
+        fs::write(root.path().join(TARGET), &original).unwrap();
+        let preview = plan(root.path(), &[]).unwrap();
+        assert_eq!(preview.status, "blocked");
+        assert_eq!(preview.native_only_servers, ["native"]);
+        assert_eq!(
+            fs::read_to_string(root.path().join(TARGET)).unwrap(),
+            original
+        );
+        let replace = vec!["fixture".into()];
+        let preview = plan(root.path(), &replace).unwrap();
+        apply(root.path(), &preview.plan_id, &replace, backups.path()).unwrap();
+        let text = fs::read_to_string(root.path().join(TARGET)).unwrap();
+        let parsed = text.parse::<toml::Value>().unwrap();
+        assert!(text.contains("# unchanged comment\nmodel='unchanged'"));
+        assert_eq!(
+            parsed["mcp_servers"]["native"]["command"].as_str(),
+            Some("native")
+        );
+        assert_eq!(
+            parsed["mcp_servers"]["fixture"]["command"].as_str(),
+            Some("python3")
+        );
+        assert_eq!(plan(root.path(), &[]).unwrap().status, "in_sync");
+        restore(
+            root.path(),
+            &history(root.path(), backups.path()).unwrap()[0].backup_id,
+            backups.path(),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(root.path().join(TARGET)).unwrap(),
+            original
+        );
+    }
+}
+
+#[test]
 fn maps_http_and_tool_filters_without_changing_approval_policy() {
     let mapped=mapping::codex_server(&json!({"serverUrl":"https://example.invalid/mcp","headers":{"Authorization":"private"},"disabled":true,"enabledTools":["read"],"disabledTools":["write"],"timeoutSeconds":30}),Path::new("/project")).unwrap();
     assert_eq!(mapped["enabled"].as_bool(), Some(false));

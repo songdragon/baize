@@ -59,7 +59,6 @@ pub(super) fn codex_server(value: &Value, root: &Path) -> Result<toml::Value> {
         );
         output.insert("command".into(), toml::Value::String(command));
         output.insert("args".into(), toml::Value::Array(vec![]));
-        output.insert("env".into(), toml::Value::Table(toml::map::Map::new()));
         output.insert(
             "cwd".into(),
             toml::Value::String(
@@ -88,10 +87,6 @@ pub(super) fn codex_server(value: &Value, root: &Path) -> Result<toml::Value> {
             "Expected an HTTP endpoint without embedded credentials"
         );
         output.insert("url".into(), toml::Value::String(endpoint));
-        output.insert(
-            "http_headers".into(),
-            toml::Value::Table(toml::map::Map::new()),
-        );
         if let Some(headers) = object.get("headers") {
             output.insert("http_headers".into(), string_map(headers)?);
         }
@@ -173,10 +168,16 @@ pub(super) fn with_native_policies(
     let desired = mapped
         .as_table_mut()
         .context("Mapped MCP definition must be a table")?;
-    if desired.iter().all(|(key, value)| {
+    let equivalent = |key: &str, value: &toml::Value| {
         original.get(key) == Some(value)
+            || (key == "cwd"
+                && original
+                    .get(key)
+                    .and_then(toml::Value::as_str)
+                    .zip(value.as_str())
+                    .is_some_and(|(original, desired)| Path::new(original) == Path::new(desired)))
             || (original.get(key).is_none()
-                && match key.as_str() {
+                && match key {
                     "args" => value.as_array().is_some_and(Vec::is_empty),
                     "env" | "http_headers" => {
                         value.as_table().is_some_and(toml::map::Map::is_empty)
@@ -184,8 +185,21 @@ pub(super) fn with_native_policies(
                     "cwd" => value.as_str().is_some_and(|cwd| Path::new(cwd) == root),
                     _ => false,
                 })
-    }) {
+    };
+    if desired.iter().all(|(key, value)| equivalent(key, value)) {
         return Ok(native.clone());
+    }
+    let same_connection = desired
+        .iter()
+        .filter(|(key, _)| ["command", "args", "cwd", "url"].contains(&key.as_str()))
+        .all(|(key, value)| equivalent(key, value));
+    for key in ["env", "http_headers"] {
+        if !desired.contains_key(key) {
+            if let Some(value) = original.get(key) {
+                ensure!(same_connection || value.as_table().is_some_and(toml::map::Map::is_empty), "Native credentials require explicit native migration when the connection changes");
+                desired.insert(key.into(), value.clone());
+            }
+        }
     }
     ensure!(
         !(original.contains_key("url") && desired.contains_key("command")

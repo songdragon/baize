@@ -1,0 +1,79 @@
+{
+  "date": "2026-11-29",
+  "reviewed_source_commit": "015f4b41e2f98d67a58dd99a62866800a7cece63",
+  "passed": true,
+  "platform": "macOS arm64",
+  "new_regression_tests": 14,
+  "observed_before_fix_failures": 6,
+  "reviews": {
+    "antigravity": {
+      "model": "Gemini 3.8 Flash Medium",
+      "conversation": "181e7a57-9515-488c-8783-bbb7dc08cbd6",
+      "formal_comments_read": 2
+    },
+    "zcode": {
+      "model": "GLM-5.4 highest",
+      "title": "基于提交 015f4b4 输出 Review Comments",
+      "formal_comments_read": 3
+    }
+  },
+  "automation": {
+    "workspace_tests_passed": 511,
+    "all_targets_tests_passed": 519,
+    "python_tests_passed": 4,
+    "fmt_check": "passed",
+    "clippy_warnings_denied": "passed",
+    "release_cli_build": "passed",
+    "release_acceptance_daemon_build": "passed"
+  },
+  "release_smoke": {
+    "date": "2026-11-29",
+    "passed": true,
+    "checks": {
+      "runtime_capability": true,
+      "preview_is_read_only": true,
+      "reviewed_apply": true,
+      "backup_discovery": true,
+      "stale_plan_rejected": true,
+      "later_edits_protected": true,
+      "exact_bytes_and_mode_restored": true,
+      "bad_backup_is_400": true,
+      "missing_backup_is_404": true,
+      "omitted_credentials_preserved": true,
+      "credentials_not_migrated_to_other_connection": true,
+      "release_cli_subcommands": true,
+      "cli_invalid_path_rejected_before_network": true
+    },
+    "provider_prompts_submitted": 0,
+    "production_daemon_restarted": false,
+    "cli_sha256": "1f2e8c381a138941d1e67a08fba1001c53a13754922e6c258252d7a1413997e8",
+    "daemon_sha256": "355eca8efd6f0c322c2effd480a1030e267407a599c5a06ddffba184fc20017f",
+    "scope": "isolated release daemon HTTP operations, CLI help and local error path; no native provider execution"
+  },
+  "release_smoke_result_sha256": "29da5ff03746cc4fcef513382c2741e416d38ae3674d8a25a42d1a9e22299b00",
+  "evidence_directory": "target/audit/shared-config/review-20261129-03",
+  "source_sha256": {
+    "Cargo.toml": "1526156bc59db2a8d191a245a5bc4e339e5a8232dc02b84ad82c29fc6ff997bf",
+    "Cargo.lock": "df2507b59335e90c2d0d77e7d96495428bd706567af147d218f274cdd1b2d99e",
+    "crates/baize-config/Cargo.toml": "9273898e0aaeef1a984145231662e1e16830ee219ebc1e5b6d34bd9cd17befe2",
+    "crates/baize-config/src/project.rs": "d6ff6ffe2e1502fa26a305583cd37aa34b8e6416771b48fe2b3d4624f6346d8c",
+    "crates/baize-config/src/project/files.rs": "1262d09fd71ac627aa174dc5150c3083b956feb8966d4bbfabb118bd2f35f72c",
+    "crates/baize-config/src/project/mapping.rs": "c11c1ea7ded91815e545214229e0e9d6fe191acc0ff799336a39c09b1b172ec4",
+    "crates/baize-config/src/project/writes.rs": "5d0935dbf269819ca3a7bb89014d661a8648018a6c9b93d2a3a461117fc373e8",
+    "crates/baize-config/src/project/tests.rs": "4867e1460a092c0df82a9bf5dfd25e71c834fff6d9a64f6b302792855ed3fca7",
+    "crates/baize-cli/src/project_config.rs": "9114b730a7bdf5a4cb615f158f82d4396b47271e33baa6239917d1fde9785cce",
+    "crates/baize-daemon/src/handlers/project_config.rs": "f78147549a7dcb0c1d0677ecefdb849eee0a2e22b8924b12e10d9017aafbb437",
+    "crates/baize-daemon/src/project_config_tests.rs": "4e6619da5af1c49f374b14b81c5ca93bd94d74e74e766eb8d1f733436021fde7"
+  },
+  "scope": "Read both complete reports via native computer use; independently reproduced and fixed verified issues. Automated tests and release smoke submitted zero provider prompts. Review applications used models for static review.",
+  "limitations": [
+    "Configuration mutations retain the global store mutex to stay atomic with provider turn start; slow filesystem writes can still delay other store access.",
+    "Release smoke covers HTTP config operations and CLI help/local failure, not the complete CLI network path.",
+    "Real Codex-Antigravity-Codex and TUI PTY were not rerun; 2026-11-26 records remain historical evidence.",
+    "FAT/exFAT permission semantics and very large history performance were not validated."
+  ],
+  "verification_notes": [
+    "An initial release fixture without an independent Git root selected the enclosing repository and failed the read-only preview assertion; no config was applied. The corrected isolated Git fixture passed.",
+    "One concurrent all-targets run failed the pre-existing millisecond-named image-paste temporary-file test with NotFound. A complete sequential all-targets rerun passed; unrelated TUI code was not changed. The failed log remains at /tmp/baize-shared-review-all-targets-concurrent-failed.log."
+  ]
+}

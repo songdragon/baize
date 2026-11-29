@@ -11,9 +11,10 @@ use std::{
 };
 use toml_edit::{DocumentMut, Item, Table};
 
+mod files;
 mod mapping;
 mod writes;
-pub use writes::{apply, history, restore, ConfigChange};
+pub use writes::{apply, history, restore, ConfigChange, ProjectConfigError};
 
 const SOURCE: &str = ".agents/mcp_config.json";
 const TARGET: &str = ".codex/config.toml";
@@ -40,6 +41,7 @@ pub struct ProjectConfigPlan {
 struct Prepared {
     plan: ProjectConfigPlan,
     original: Option<String>,
+    original_mode: Option<u32>,
     desired: String,
 }
 
@@ -87,7 +89,7 @@ fn prepare(root: &Path, replace: &[String]) -> Result<Prepared> {
     ensure!(root.is_dir(), "Project path must be a directory");
     safe_target(&root)?;
     let source = read_optional(&root.join(SOURCE))?;
-    let original = read_optional(&root.join(TARGET))?;
+    let (original, original_mode) = files::read_target(&files::open_root(&root)?, TARGET)?;
     let mut document = original
         .as_deref()
         .unwrap_or("")
@@ -95,11 +97,11 @@ fn prepare(root: &Path, replace: &[String]) -> Result<Prepared> {
         .map_err(|_| {
             anyhow::anyhow!("Invalid TOML in .codex/config.toml; inspect the file locally")
         })?;
-    if document.contains_key("mcp_servers") {
-        ensure!(
-            document["mcp_servers"].is_table(),
-            "Codex mcp_servers must be a TOML table"
-        );
+    if let Some(item) = document.get_mut("mcp_servers") {
+        if let Some(inline) = item.as_inline_table() {
+            *item = Item::Table(inline.clone().into_table());
+        }
+        ensure!(item.is_table(), "Codex mcp_servers must be a TOML table");
     }
     let native_values = original
         .as_deref()
@@ -229,13 +231,7 @@ fn prepare(root: &Path, replace: &[String]) -> Result<Prepared> {
     shared_skills.sort();
     let mut replace = replace.to_vec();
     replace.sort();
-    let identity = serde_json::to_vec(&(
-        &root,
-        &source,
-        &original,
-        &replace,
-        file_mode(&root.join(TARGET))?,
-    ))?;
+    let identity = serde_json::to_vec(&(&root, &source, &original, &replace, original_mode))?;
     let plan = ProjectConfigPlan {
         plan_id: digest(&identity),
         root,
@@ -273,6 +269,7 @@ fn prepare(root: &Path, replace: &[String]) -> Result<Prepared> {
     Ok(Prepared {
         plan,
         original,
+        original_mode,
         desired,
     })
 }
@@ -327,20 +324,6 @@ fn safe_target(root: &Path) -> Result<()> {
         }
     }
     Ok(())
-}
-
-#[cfg(unix)]
-fn file_mode(path: &Path) -> Result<Option<u32>> {
-    use std::os::unix::fs::PermissionsExt;
-    match fs::metadata(path) {
-        Ok(metadata) => Ok(Some(metadata.permissions().mode() & 0o777)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
-    }
-}
-#[cfg(not(unix))]
-fn file_mode(_: &Path) -> Result<Option<u32>> {
-    Ok(None)
 }
 
 #[cfg(test)]

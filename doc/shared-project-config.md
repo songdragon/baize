@@ -35,7 +35,7 @@ baize project-config --path /path/to/project history
 baize project-config --path /path/to/project restore <backup_id>
 ```
 
-不指定 `--path` 时使用当前目录注册的项目根。所有 CLI 写操作都通过 daemon，TUI 通过 Ctrl-K → **Review shared project configuration** 打开同一份只读计划，保留未发送草稿。TUI 不执行终端命令或直接修改 provider 文件。
+不指定 `--path` 时使用当前目录注册的项目根；相对路径在 CLI 所在目录解析为绝对路径，再由 daemon 选择项目 Git 根，不依赖 daemon 的工作目录。所有 CLI 写操作都通过 daemon，TUI 通过 Ctrl-K → **Review shared project configuration** 打开同一份只读计划，保留未发送草稿。TUI 不执行终端命令或直接修改 provider 文件。
 
 计划绑定项目、MCP 源文件、原 Codex 配置及权限和完整替换选项。源或目标改变后，旧计划不能应用。同名差异默认阻止写入；指定 `--replace` 只允许计划中明确的替换，不解除原生策略保护。
 
@@ -71,6 +71,8 @@ baize project-config --path /path/to/project restore <backup_id>
 
 原生 model、sandbox、审批策略、插件等无关设置及其他 MCP server 保留。映射不会降低现有工具审批策略、放宽原生工具 allow/deny 列表或重新启用被原生禁用的 server。匹配的连接保留原生认证扩展；涉及这些扩展的连接替换需要先在原生配置中明确迁移。传输类型变化也不会自动迁移认证。
 
+源省略 env/headers 时保留相同连接的原生值，不将省略解释为空 map。更换命令、参数、cwd 或 HTTP 端点时，未明确指定的原生凭据会阻止替换；需要先在原生配置中明确迁移。明确提供空 map 表示清空，仍需审阅差异并用对应计划替换。合法 inline/dotted TOML 定义遵循相同的冲突检查。
+
 这是审阅后合并，不是自动删除同步：从源文件移除 server 不会删除 Codex 定义，界面会把它列为保留的 Codex-only server。需要移除时使用原生配置操作或受检查的备份恢复。
 
 ## API
@@ -78,6 +80,9 @@ baize project-config --path /path/to/project restore <backup_id>
 - `GET /workspaces/:id/project-config`：只读计划，不创建备份、不启动 provider。
 - `POST /workspaces/:id/project-config`：`action` 为 `plan`、`apply`、`history` 或 `restore`；`apply` 需 plan_id 和与审阅一致的 replace 列表，`restore` 需 backup_id。
 - 文件计划与恢复只证明配置文件状态；`verification` 始终为 `configured_only_not_runtime_verified`。真实调用证据独立记录。
+- 错误码：非法请求/备份 ID 为 400，不存在的备份为 404，过期计划或保护冲突为 409，损坏备份/I/O 故障为 500。配置解析错误不返回原始配置内容。
+
+文件操作使用阻塞线程，计划和历史查询不持有 daemon 全局存储锁。写入仍将活动回合检查与文件修改置于同一锁内，防止 provider 同时启动；慢文件系统上的写入仍可能阻塞其他存储访问。目标和锁文件通过已打开目录句柄操作，防止父目录 symlink 替换将写入重定向到外部文件。
 
 ## 验证
 
@@ -99,7 +104,9 @@ python3 scripts/shared_config_acceptance.py --allow-real-providers \
 
 2026-11-26 的最终原生验收为 `target/audit/shared-config/real-20261126-01/`：3 轮真实调用、19 项检查全部通过，实际 MCP 调用恰为 3 次；逐条复核最终回复均以共同项目指令规定的标记开头。3 个模型回合期间工作区与 canonical 源未被改动；最后的恢复只移除生成的 Codex 配置。用户全局 provider 配置摘要前后一致，生产 daemon 未重启。
 
-最终自动化为 497 项 workspace、505 项 all-targets、4 项 Python 测试通过，fmt、clippy `-D warnings`、release 构建通过。最终 CLI 的 10 项 PTY 交互回归通过且没有提交模型请求。原生 daemon 对应实现提交 `ba57aa8`；后续 Rust 改动只补 TUI 的旧 daemon 兼容保护与回归，不改变已验收的原生执行路径。摘要见 [验收记录](acceptance/shared-project-config-20261126.json)，原始记录保存在本地忽略的 target/audit。
+2026-11-26 自动化为 497 项 workspace、505 项 all-targets、4 项 Python 测试通过，fmt、clippy `-D warnings`、release 构建通过。当时 CLI 的 10 项 PTY 交互回归通过且没有提交模型请求。原生 daemon 对应实现提交 `ba57aa8`，当时后续 Rust 改动仅补 TUI 兼容保护。历史摘要见 [验收记录](acceptance/shared-project-config-20261126.json)，原始记录保存在本地忽略的 target/audit。
+
+2026-11-29 原生应用审阅后补了目录切换保护、凭据保留、cwd/TOML 兼容、CLI 路径及 HTTP 执行与错误处理；新增 14 项回归，511 项 workspace、519 项 all-targets、4 项 Python 和发布版 13 项隔离检查通过。两份完整 comments 的复核、未采纳候选与慢文件系统写入边界见[审阅记录](shared-config-review-followup.md)。本轮没有重跑原生模型往返，也没有重启生产 daemon。
 
 ## 依据
 
